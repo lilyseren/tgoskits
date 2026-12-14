@@ -37,6 +37,28 @@ pub(crate) struct ArchSpec {
 
 const ARCH_SPECS: &[ArchSpec] = &[
     ArchSpec {
+        arch: "arm",
+        target: "armv6k-none-eabi",
+        default_rootfs_image: "rootfs-armv6-musl.img",
+        cross_compile: CrossCompileSpec {
+            llvm_target: "arm-linux-musleabi",
+            clang_target_flags: &["-march=armv6k", "-mfloat-abi=soft"],
+            rust_musl_target: "arm-unknown-linux-musleabi",
+            cmake_system_processor: "arm",
+            guest_tool_dir: "usr/arm-linux-musleabi/bin",
+            gnu_tool_prefix: "arm-linux-musleabi",
+            qemu_user_binaries: &["qemu-arm-static", "qemu-arm"],
+        },
+        linux_qemu: LinuxQemuSpec {
+            binary: "qemu-system-arm",
+            machine: "realview-eb-mpcore",
+            cpu: Some("arm11mpcore"),
+            console: "ttyAMA0",
+            network_device: "smc91c111",
+            kernel_args: &[],
+        },
+    },
+    ArchSpec {
         arch: "aarch64",
         target: ax_config::boards::TARGET_AARCH64,
         default_rootfs_image: "rootfs-aarch64-alpine.img",
@@ -126,10 +148,10 @@ const ARCH_SPECS: &[ArchSpec] = &[
     },
 ];
 
-const SUPPORTED_ARCH_VALUES: &str = "aarch64, x86_64, riscv64, loongarch64";
-const SUPPORTED_TARGET_VALUES: &str = "x86_64-unknown-none, aarch64-unknown-none-softfloat, \
-                                       riscv64gc-unknown-none-elf, \
-                                       loongarch64-unknown-none-softfloat";
+const SUPPORTED_ARCH_VALUES: &str = "arm, aarch64, x86_64, riscv64, loongarch64";
+const SUPPORTED_TARGET_VALUES: &str =
+    "armv6k-none-eabi, x86_64-unknown-none, aarch64-unknown-none-softfloat, \
+     riscv64gc-unknown-none-elf, loongarch64-unknown-none-softfloat";
 
 pub(crate) fn supported_arches() -> Vec<&'static str> {
     ARCH_SPECS.iter().map(|spec| spec.arch).collect()
