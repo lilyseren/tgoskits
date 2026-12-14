@@ -1,5 +1,6 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkerArch {
+    Arm,
     Aarch64,
     Loongarch64,
     X86_64,
@@ -64,6 +65,21 @@ const FRAGMENTS: &[(&str, &str, &str)] = &[
         "${ld_discard_dynamic}",
         include_str!("../src/ld/discard-dynamic.ld"),
     ),
+];
+
+const ARM_REPLACEMENTS: &[(&str, &str)] = &[
+    ("${text_output}", ":text"),
+    ("${rodata_extra}", ""),
+    ("${data_extra}", "*(.got .got.*)"),
+    ("${cpu_local_arch_symbols}", ""),
+    ("${post_tdata_sections}", ""),
+    ("${edata_align}", ""),
+    ("${bss_start_before_tbss}", "__bss_start = .;"),
+    ("${bss_start_after_tbss}", ""),
+    ("${pre_sbss_align}", ". = ALIGN(8);"),
+    ("${sbss_extra}", "*(.sbss.*)"),
+    ("${bss_output}", ":text"),
+    ("${cpu_stack_align}", ". = ALIGN(PAGE_SIZE);"),
 ];
 
 const AARCH64_REPLACEMENTS: &[(&str, &str)] = &[
@@ -179,6 +195,15 @@ const RISCV64_REPLACEMENTS: &[(&str, &str)] = &[
 ];
 
 pub fn render_linker_script(arch: LinkerArch, config: LinkerConfig) -> String {
+    if arch == LinkerArch::Arm {
+        assert!(!config.kernel_tls, "ARM32 kernel TLS is not implemented");
+        for address in [config.kernel_load_vaddr, config.kernel_load_paddr] {
+            assert!(
+                address <= u64::from(u32::MAX) && address.is_multiple_of(4096),
+                "ARM32 image addresses must be page-aligned 32-bit values"
+            );
+        }
+    }
     let template = arch.template();
     let mut script = template.content.to_string();
 
@@ -209,6 +234,7 @@ pub fn render_linker_script(arch: LinkerArch, config: LinkerConfig) -> String {
 pub fn source_paths() -> Vec<&'static str> {
     let mut paths = vec![
         "build_support/linker.rs",
+        LinkerArch::Arm.template().path,
         LinkerArch::Aarch64.template().path,
         LinkerArch::Loongarch64.template().path,
         LinkerArch::X86_64.template().path,
@@ -226,6 +252,7 @@ impl LinkerArch {
         }
 
         match self {
+            Self::Arm => "",
             Self::Aarch64 | Self::Loongarch64 => "\ttls PT_TLS FLAGS(4);\t/* R__ */",
             Self::X86_64 => "    tls PT_TLS FLAGS(4);",
             Self::Riscv64 => "",
@@ -234,6 +261,11 @@ impl LinkerArch {
 
     fn template(self) -> LinkerTemplate {
         match self {
+            LinkerArch::Arm => LinkerTemplate {
+                path: "src/arch/arm/link.ld",
+                content: include_str!("../src/arch/arm/link.ld"),
+                replacements: ARM_REPLACEMENTS,
+            },
             LinkerArch::Aarch64 => LinkerTemplate {
                 path: "src/arch/aarch64/link.ld",
                 content: include_str!("../src/arch/aarch64/link.ld"),

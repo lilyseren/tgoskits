@@ -196,3 +196,121 @@ fn riscv_dynamic_metadata_does_not_split_the_tls_template() {
     assert!(got < tdata);
     assert!(tdata < tbss);
 }
+
+#[test]
+fn arm_static_image_preserves_load_addresses_and_rejects_unsupported_storage() {
+    use std::{fs, process::Command};
+
+    let directory = std::env::temp_dir().join(format!("someboot-arm-link-{}", std::process::id()));
+    fs::create_dir(&directory).expect("create isolated ARM linker fixture directory");
+    let source = directory.join("fixture.S");
+    let object = directory.join("fixture.o");
+    let script_path = directory.join("link.ld");
+    let output = directory.join("fixture.elf");
+    fs::write(
+        &source,
+        r#"
+        .syntax unified
+        .arm
+        .section .head.text,"ax",%progbits
+        .global _head
+        _head: b kernel_entry
+        .text
+        kernel_entry: bx lr
+        .section .someboot.resources,"a",%progbits
+        .word 0x12345678
+        .section .percpu.template.header,"aw",%progbits
+        .global __CPU_LOCAL_AREA_PREFIX
+        __CPU_LOCAL_AREA_PREFIX: .word 0
+        .section .percpu.template.end,"aw",%progbits
+        .global __CPU_LOCAL_TEMPLATE_END
+        __CPU_LOCAL_TEMPLATE_END: .byte 0
+        .bss
+        .space 64
+        "#,
+    )
+    .unwrap();
+    let assembled = Command::new("arm-none-eabi-as")
+        .args(["-mcpu=mpcore", "-o"])
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("ARM binutils are required for ARM32 linker verification");
+    assert!(assembled.status.success(), "{assembled:?}");
+
+    for (virtual_base, physical_base) in [(0xc000_0000, 0x20_0000), (0x8000_0000, 0x1000_0000)] {
+        let script = render_linker_script(
+            LinkerArch::Arm,
+            LinkerConfig {
+                kernel_load_vaddr: virtual_base,
+                kernel_load_paddr: physical_base,
+                kernel_tls: false,
+            },
+        );
+        assert_common_contract(&script);
+        fs::write(&script_path, script).unwrap();
+        let linked = Command::new("arm-none-eabi-ld")
+            .arg("-T")
+            .arg(&script_path)
+            .arg("-o")
+            .arg(&output)
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(linked.status.success(), "{linked:?}");
+        let image = fs::read(&output).unwrap();
+        assert_eq!(&image[..7], b"\x7fELF\x01\x01\x01");
+        assert_eq!(u16::from_le_bytes(image[18..20].try_into().unwrap()), 40);
+        let word = |offset| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
+        assert_eq!(u64::from(word(24)), virtual_base);
+        let phdr = word(28) as usize;
+        assert_eq!(word(phdr), 1, "first program header must be PT_LOAD");
+        assert_eq!(u64::from(word(phdr + 8)), virtual_base);
+        assert_eq!(u64::from(word(phdr + 12)), physical_base);
+        assert!(
+            word(phdr + 20) > word(phdr + 16),
+            "BSS must not become file data"
+        );
+        assert!(
+            u64::from(word(phdr + 20)) >= 0x40000,
+            "reserve the original boot stack"
+        );
+    }
+
+    for (name, diagnostic) in [
+        (
+            ".tdata",
+            "kernel TLS input requires the someboot/tls feature",
+        ),
+        (".rel.dyn", "static image without dynamic relocations"),
+    ] {
+        let payload = directory.join("unsupported.bin");
+        let invalid = directory.join("unsupported.o");
+        fs::write(&payload, [0u8; 8]).unwrap();
+        let modified = Command::new("arm-none-eabi-objcopy")
+            .arg("--add-section")
+            .arg(format!("{name}={}", payload.display()))
+            .arg(&object)
+            .arg(&invalid)
+            .output()
+            .unwrap();
+        assert!(modified.status.success(), "{modified:?}");
+        let linked = Command::new("arm-none-eabi-ld")
+            .arg("-T")
+            .arg(&script_path)
+            .arg("-o")
+            .arg(&output)
+            .arg(&invalid)
+            .output()
+            .unwrap();
+        assert!(
+            !linked.status.success(),
+            "unsupported storage must fail the final link"
+        );
+        assert!(
+            String::from_utf8_lossy(&linked.stderr).contains(diagnostic),
+            "wrong linker rejection: {linked:?}"
+        );
+    }
+    fs::remove_dir_all(directory).unwrap();
+}

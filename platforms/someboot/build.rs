@@ -67,6 +67,7 @@ fn main() {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Arch {
+    Arm,
     #[default]
     Loongarch64,
     Arch64,
@@ -77,6 +78,7 @@ enum Arch {
 impl From<&str> for Arch {
     fn from(s: &str) -> Self {
         match s {
+            "arm" => Arch::Arm,
             "loongarch64" => Arch::Loongarch64,
             "aarch64" => Arch::Arch64,
             "x86_64" => Arch::X86_64,
@@ -108,6 +110,7 @@ impl Build {
         }
 
         match self.arch {
+            Arch::Arm => self.prepare_arm(),
             Arch::Loongarch64 => self.prepare_loongarch64(),
             Arch::Arch64 => self.prepare_aarch64(),
             Arch::X86_64 => self.prepare_x86_64(),
@@ -115,6 +118,20 @@ impl Build {
         }
 
         self.gen_defines();
+    }
+
+    fn prepare_arm(&mut self) {
+        assert!(!self.hv, "ARM32 virtualization is not implemented");
+        assert!(!self.kernel_tls, "ARM32 kernel TLS is not implemented");
+        assert!(
+            std::env::var_os("CARGO_FEATURE_EFI").is_none(),
+            "ARM32 EFI handoff is not implemented"
+        );
+        self.kernel_paddr = env_u64("SOMEBOOT_ARM_KERNEL_LOAD_PADDR")
+            .expect("ARM32 platform must set SOMEBOOT_ARM_KERNEL_LOAD_PADDR");
+        self.kernel_vaddr = env_u64("SOMEBOOT_ARM_KERNEL_LOAD_VADDR")
+            .expect("ARM32 platform must set SOMEBOOT_ARM_KERNEL_LOAD_VADDR");
+        self.write_linker_script(LinkerArch::Arm);
     }
 
     fn prepare_aarch64(&mut self) {

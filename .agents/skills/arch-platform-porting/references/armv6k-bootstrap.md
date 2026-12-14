@@ -20,5 +20,7 @@ IRQ/SVC 交接保存被打断 SVC 的 LR/SPSR；leaf 探针验证寄存器与返
 该证据不等同于 SMP 调度或 somehal/ArceOS 运行时已接通；3DS 新版仍待实机确认。
 
 axbuild 已注册 arm/armv6k-none-eabi 自定义 bare target（CPU mpcore），StarryOS 增加 old3ds-armv6k 编译配置。
-真实 StarryOS 构建目前在 someboot/build.rs 明确拒绝 arm，尚无 ARM32 someboot 启动实现。
+someboot 增加 ARM32 静态 ELF32 链接模板及显式物理/虚拟基址输入；尚无 ARM32 someboot 架构运行时入口。
+平台需设置 SOMEBOOT_ARM_KERNEL_LOAD_PADDR/VADDR；链接检查拒绝超出 32 位/非页对齐地址、动态镜像与 kernel TLS。
+详见 [静态链接检查点](../../../../docs/design/arm32-someboot-linker.md)。真实 ARM 链接证据不等于内核启动。
 rootfs 元数据文件名仅用于构建注册，不表示已提供 ARM32 rootfs；不能绕过缺失能力检查伪装可启动。

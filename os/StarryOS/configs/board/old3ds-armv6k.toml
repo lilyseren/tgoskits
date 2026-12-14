@@ -4,6 +4,10 @@ max_cpu_num = 1
 features = []
 log = "Debug"
 
+[env]
+SOMEBOOT_ARM_KERNEL_LOAD_PADDR = "0x23f00000"
+SOMEBOOT_ARM_KERNEL_LOAD_VADDR = "0xc0000000"
+
 [runtime]
 task_stack_size = 65536
 scheduler_tick_ms = 10
