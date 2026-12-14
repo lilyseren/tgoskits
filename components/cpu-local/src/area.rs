@@ -23,7 +23,8 @@ pub struct CpuRuntimeAnchor {
 
 impl CpuRuntimeAnchor {
     const fn for_boot_context(boot_context: usize) -> Self {
-        let current_context = if cfg!(all(target_arch = "x86_64", not(feature = "host-test")))
+        let current_context = if cfg!(all(target_arch = "arm", not(feature = "host-test")))
+            || cfg!(all(target_arch = "x86_64", not(feature = "host-test")))
             || cfg!(all(
                 kernel_tls,
                 not(all(target_arch = "aarch64", not(feature = "host-test")))

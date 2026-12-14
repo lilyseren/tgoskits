@@ -9,6 +9,11 @@ use crate::{
     preempt::PreemptionSnapshot,
 };
 
+#[cfg(all(not(feature = "host-test"), target_arch = "arm"))]
+mod arm;
+#[cfg(all(not(feature = "host-test"), target_arch = "arm"))]
+use arm as imp;
+
 #[cfg(all(not(feature = "host-test"), target_arch = "aarch64"))]
 mod aarch64;
 #[cfg(feature = "host-test")]
@@ -34,6 +39,7 @@ use x86_64 as imp;
 #[cfg(all(
     not(feature = "host-test"),
     not(any(
+        target_arch = "arm",
         target_arch = "x86_64",
         target_arch = "aarch64",
         target_arch = "riscv64",
@@ -50,7 +56,10 @@ pub(super) struct ArchitectureCurrentModel {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CurrentContextSource {
-    #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
+    #[cfg(any(
+        not(any(target_arch = "x86_64", target_arch = "arm")),
+        feature = "host-test"
+    ))]
     ArchitectureRegister,
     #[cfg(not(all(target_arch = "aarch64", not(feature = "host-test"))))]
     RuntimeAnchor,
@@ -174,7 +183,10 @@ pub(crate) unsafe fn commit_current_context(_area: CpuAreaRef, _value: usize) {
             .runtime_anchor()
             .current_context_slot()
             .store(_value, Ordering::Release),
-        #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
+        #[cfg(any(
+            not(any(target_arch = "x86_64", target_arch = "arm")),
+            feature = "host-test"
+        ))]
         CurrentContextSource::ArchitectureRegister => {
             core::sync::atomic::compiler_fence(Ordering::Release);
             #[cfg(feature = "host-test")]
@@ -193,7 +205,10 @@ pub(crate) unsafe fn commit_current_context(_area: CpuAreaRef, _value: usize) {
 pub fn current_context(pin: &CpuPin<'_>) -> Result<NonNull<ExecutionContextHeader>, CpuLocalError> {
     let area = pin.area();
     let raw = match imp::CURRENT_MODEL.current_context_source(cfg!(kernel_tls)) {
-        #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
+        #[cfg(any(
+            not(any(target_arch = "x86_64", target_arch = "arm")),
+            feature = "host-test"
+        ))]
         CurrentContextSource::ArchitectureRegister => unsafe {
             imp::read_current_context(area.base())
         },
@@ -212,7 +227,10 @@ pub fn current_context(pin: &CpuPin<'_>) -> Result<NonNull<ExecutionContextHeade
 #[doc(hidden)]
 pub unsafe fn current_context_unpinned() -> Result<NonNull<ExecutionContextHeader>, CpuLocalError> {
     match imp::CURRENT_MODEL.current_context_source(cfg!(kernel_tls)) {
-        #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
+        #[cfg(any(
+            not(any(target_arch = "x86_64", target_arch = "arm")),
+            feature = "host-test"
+        ))]
         CurrentContextSource::ArchitectureRegister => {
             // The architecture current source does not require a sampled CPU
             // area. Reading one first would race migration because this
@@ -508,7 +526,10 @@ pub unsafe fn install_bootstrap_context(
         CurrentContextSource::RuntimeAnchor => unsafe {
             commit_current_context(pin.area(), pointer)
         },
-        #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
+        #[cfg(any(
+            not(any(target_arch = "x86_64", target_arch = "arm")),
+            feature = "host-test"
+        ))]
         CurrentContextSource::ArchitectureRegister => unsafe {
             imp::write_current_context(pointer)
         },
