@@ -36,6 +36,7 @@ impl ByteRange {
     }
 
     #[cfg(any(
+        target_arch = "arm",
         target_arch = "aarch64",
         target_arch = "loongarch64",
         all(target_arch = "riscv64", feature = "riscv-thead-mae")
@@ -74,7 +75,11 @@ impl CacheRange {
     pub const fn is_empty(self) -> bool {
         self.0.last.is_none()
     }
-    #[cfg(any(target_arch = "aarch64", target_arch = "loongarch64"))]
+    #[cfg(any(
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "loongarch64"
+    ))]
     pub(crate) fn for_each_line(self, size: usize, operation: impl FnMut(usize)) {
         self.0.for_each_line(size, operation);
     }

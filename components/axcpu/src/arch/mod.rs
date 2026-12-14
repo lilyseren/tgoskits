@@ -1,6 +1,10 @@
 //! Compile-time CPU backend selection.
 
 core::cfg_select! {
+    target_arch = "arm" => {
+        pub(crate) mod arm;
+        pub(crate) use arm as current;
+    }
     target_arch = "x86_64" => {
         pub(crate) mod x86_64;
         pub(crate) use x86_64 as current;
@@ -20,6 +24,7 @@ core::cfg_select! {
 }
 
 #[cfg(not(any(
+    target_arch = "arm",
     target_arch = "x86_64",
     target_arch = "aarch64",
     target_arch = "riscv64",

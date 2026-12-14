@@ -64,3 +64,15 @@ targets = [
     "riscv64gc-unknown-none-elf",
     "loongarch64-unknown-none-softfloat",
 ]
+
+[[package.metadata.clippy.configurations]]
+name = "armv6k-bootstrap"
+target = "armv6-none-eabi"
+features = []
+env = { RUSTFLAGS = "-Ctarget-cpu=mpcore", CARGO_UNSTABLE_BUILD_STD = "core,alloc" }
+
+[[package.metadata.clippy.configurations]]
+name = "armv6k-context"
+target = "armv6-none-eabi"
+features = ["context"]
+env = { RUSTFLAGS = "-Ctarget-cpu=mpcore", CARGO_UNSTABLE_BUILD_STD = "core,alloc" }

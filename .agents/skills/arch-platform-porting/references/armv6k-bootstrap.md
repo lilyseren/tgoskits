@@ -1,0 +1,24 @@
+# ARMv6K bootstrap 后端
+
+ARM32 当前接通 ax-cpu base 和整数 context feature，不能作为完整 StarryOS 平台使用。
+uspace/exception-table/FP/TLS/PMU/虚拟化能力在缺少实现时明确编译失败。
+使用 `[12,8]` 短描述符几何、4 KiB 小页、1 MiB section；根表 16 KiB 对齐。
+二级表按通用分配器分配/回收 4 KiB，硬件只使用前 1 KiB。TTBCR.N=0，domain 0 client。
+首阶段单核、缓存关闭、ASID 容量 1、本地完整 TLB 失效；无跨核失效或平台定时器承诺。
+
+`cargo xtask clippy --package ax-cpu` 的 `armv6k-bootstrap` 与 `armv6k-context` 分别检查 base/context 子集。
+现有四种架构保留完整 feature 检查，不能为了 ARM bootstrap 删除原矩阵。
+真实硬件语义由独立 Old 3DS 消费者验证：QEMU ARM11 上运行实际 ax-cpu 描述符与 MMU API、
+通用页表 map/query/protect/unmap/回收，再执行用户态 write/exit 和内存隔离。
+3DS FIRM 启动模拟只证明交接和早期 framebuffer；接入版仍需要实机确认。
+
+整数 TaskContext 在 SVC/IRQ-masked 边界保存 r4-r11/SP/LR，CPU-local 寄存器不属于任务状态。
+当前任务发布仍归运行时，不创建另一套 CPU 寄存器当前任务指针；任务 TLS/浮点尚不支持。
+cpu-local 通过 TPIDRPRW 固定 CPUArea，当前任务使用 RuntimeAnchor 槽与共享切换事务。
+独立诊断用 MPCore 私有定时器/PPI29，先检查安全点切换，再抢占两个不主动让出的线程。
+IRQ/SVC 交接保存被打断 SVC 的 LR/SPSR；leaf 探针验证寄存器与返回地址，避免仅凭忙循环宣称通过。
+该证据不等同于 SMP 调度或 somehal/ArceOS 运行时已接通；3DS 新版仍待实机确认。
+
+axbuild 已注册 arm/armv6k-none-eabi 自定义 bare target（CPU mpcore），StarryOS 增加 old3ds-armv6k 编译配置。
+真实 StarryOS 构建目前在 someboot/build.rs 明确拒绝 arm，尚无 ARM32 someboot 启动实现。
+rootfs 元数据文件名仅用于构建注册，不表示已提供 ARM32 rootfs；不能绕过缺失能力检查伪装可启动。
