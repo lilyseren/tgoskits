@@ -51,7 +51,7 @@ pub(crate) fn load_cargo_config(
         &request.package,
         &request.target,
         metadata,
-        BareKernelLinkMode::Pie,
+        BareKernelLinkMode::for_arch(&request.arch),
         request.runtime,
     )?;
     patch_starry_cargo_config(&mut cargo, request, metadata)?;

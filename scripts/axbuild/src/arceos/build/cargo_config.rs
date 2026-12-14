@@ -55,7 +55,7 @@ fn resolve_cargo_config_with_defaults(
             &request.package,
             &request.target,
             metadata,
-            build::BareKernelLinkMode::Pie,
+            build::BareKernelLinkMode::for_arch(&request.arch),
             include_default_features,
             request.runtime,
         )?

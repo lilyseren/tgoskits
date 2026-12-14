@@ -622,32 +622,43 @@ pub(super) const AXSTD_STD_PACKAGE: &str = "ax-std";
 pub(crate) enum BareKernelLinkMode {
     /// Use the target's default relocation and linker policy.
     Default,
+    /// Produce a fixed-address static image with the kernel linker script.
+    Static,
     /// Produce a position-independent executable with the kernel linker script.
     Pie,
 }
 
 impl BareKernelLinkMode {
-    fn rustflags(self, target: &str) -> Vec<String> {
-        match self {
-            Self::Default => Vec::new(),
-            Self::Pie => {
-                let mut flags = vec![
-                    "-Crelocation-model=pic".to_string(),
-                    "-Clink-args=-pie".to_string(),
-                ];
-                if target.starts_with("riscv64") {
-                    flags.push("-Clink-args=--no-relax".to_string());
-                }
-                flags.extend([
-                    "-Clink-args=--gc-sections".to_string(),
-                    "-Clink-args=-znorelro".to_string(),
-                    "-Clink-args=-znostart-stop-gc".to_string(),
-                    "-Clink-args=-Tlinker.x".to_string(),
-                    "-Clink-args=-u _head".to_string(),
-                ]);
-                flags
-            }
+    pub(crate) fn for_arch(arch: &str) -> Self {
+        match arch {
+            "arm" => Self::Static,
+            _ => Self::Pie,
         }
+    }
+
+    fn rustflags(self, target: &str) -> Vec<String> {
+        let mut flags = match self {
+            Self::Default => return Vec::new(),
+            Self::Static => vec![
+                "-Crelocation-model=static".to_string(),
+                "-Clink-args=--no-pie".to_string(),
+            ],
+            Self::Pie => vec![
+                "-Crelocation-model=pic".to_string(),
+                "-Clink-args=-pie".to_string(),
+            ],
+        };
+        if self == Self::Pie && target.starts_with("riscv64") {
+            flags.push("-Clink-args=--no-relax".to_string());
+        }
+        flags.extend([
+            "-Clink-args=--gc-sections".to_string(),
+            "-Clink-args=-znorelro".to_string(),
+            "-Clink-args=-znostart-stop-gc".to_string(),
+            "-Clink-args=-Tlinker.x".to_string(),
+            "-Clink-args=-u _head".to_string(),
+        ]);
+        flags
     }
 }
 

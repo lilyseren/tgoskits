@@ -9,6 +9,7 @@
 
 所有架构继续使用原 text/rodata/data/BSS/percpu/资源模板，保持共享符号 ABI。ARM 后端只定义 ELF32、装载地址关系、ARM unwind 段和未实现能力拒绝。
 AArch64/LoongArch/RISC-V 原动态 RELA 入口不适用于尚无 ARM32 relocator 的代码；本阶段选用固定物理装载地址和静态重定位目标。动态镜像、动态修补和 kernel TLS 明确拒绝，不将未实现能力默认为无动作。
+axbuild 的 BareKernelLinkMode 统一选择 ARM 静态链接，其余原架构保留 PIE；StarryOS 与 freestanding ArceOS 复用同一选择入口。静态模式仍保留原 linker.x、_head 保活及节回收参数，不能仅删除 -pie 导致丢失共享链接契约。
 
 ## 地址与所有权
 

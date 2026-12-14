@@ -63,6 +63,37 @@ fn inline_target_rustflags(cargo: &Cargo) -> Vec<String> {
 }
 
 #[test]
+fn freestanding_static_and_pie_images_keep_the_kernel_link_contract() {
+    let metadata = repo_metadata();
+    for (arch, target, relocation, link, rejected) in [
+        ("arm", "armv6k-none-eabi", "static", "--no-pie", "-pie"),
+        (
+            "aarch64",
+            "aarch64-unknown-none-softfloat",
+            "pic",
+            "-pie",
+            "--no-pie",
+        ),
+    ] {
+        let cargo = into_prepared_no_std_cargo_config_with_metadata(
+            CommonConfig::default(),
+            "arceos-helloworld",
+            target,
+            &metadata,
+            BareKernelLinkMode::for_arch(arch),
+            default_runtime(),
+        )
+        .unwrap();
+        let flags = inline_target_rustflags(&cargo);
+        assert!(flags.contains(&format!("-Crelocation-model={relocation}")));
+        assert!(flags.contains(&format!("-Clink-args={link}")));
+        assert!(!flags.contains(&format!("-Clink-args={rejected}")));
+        assert!(flags.contains(&"-Clink-args=-Tlinker.x".to_string()));
+        assert!(flags.contains(&"-Clink-args=-u _head".to_string()));
+    }
+}
+
+#[test]
 fn build_config_rustflags_extend_std_and_no_std_defaults() {
     let metadata = repo_metadata();
     let root = tempfile::tempdir().unwrap();
