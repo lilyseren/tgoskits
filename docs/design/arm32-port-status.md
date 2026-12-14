@@ -25,7 +25,9 @@
 cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/StarryOS/configs/board/old3ds-armv6k.toml --smp 1
 ```
 
-目前停在 someboot 的 `unsupported target arch: arm`。实验板配置与 rootfs 元数据不表示已提供可启动 StarryOS 或 ARM32 rootfs。
+已越过 someboot 的架构拒绝并生成静态 ARM ELF32 链接脚本；ARM32 架构运行时入口尚未实现。原 axbuild 为 ARM32 选择固定地址链接，其余原架构仍使用 PIE。
+实际构建暴露 lwprintf-rs 拒绝 arm、POSIX setjmp 缺少 ARM 类型等依赖缺口。POSIX 指针类型、指针上下限与 SIZE_MAX 的 64 位假设已按目标宽度修正，C ABI 断言在原 ARM32 头文件失败、修改后 ARM32/AArch64 均通过。
+实验板配置与 rootfs 元数据不表示已提供可启动 StarryOS 或 ARM32 rootfs。
 uspace、异常表、FP、TLS、虚拟化和 PMU 等未支持能力仍明确编译失败。
 
 ## 下一阶段与贡献边界
