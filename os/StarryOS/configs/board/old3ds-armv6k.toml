@@ -1,0 +1,9 @@
+# Experimental compile path. Not yet a bootable StarryOS platform or rootfs recipe.
+target = "armv6k-none-eabi"
+max_cpu_num = 1
+features = []
+log = "Debug"
+
+[runtime]
+task_stack_size = 65536
+scheduler_tick_ms = 10
