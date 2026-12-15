@@ -23,7 +23,7 @@ module_driver!(
     priority: ProbePriority::INTC,
     probe_kinds: &[
         ProbeKind::Fdt {
-            compatibles: &["arm,cortex-a15-gic", "arm,gic-400"],
+            compatibles: &["arm,cortex-a15-gic", "arm,gic-400", "arm,pl390", "arm,arm11mp-gic"],
             on_probe: probe_gic_fdt
         },
         ProbeKind::Acpi { ids: &[], on_probe: probe_gic_acpi },

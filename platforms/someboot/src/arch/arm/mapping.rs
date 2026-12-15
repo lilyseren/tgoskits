@@ -120,10 +120,12 @@ pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
 pub(super) fn map_interrupt_controller() {
     let fdt = crate::fdt::fdt_base().expect("ARM32 requires FDT");
     crate::fdt::resource::find_enabled_node(&fdt, |node, buses| {
-        if !node
-            .compatibles()
-            .any(|c| matches!(c, "arm,arm11mp-gic" | "arm,cortex-a9-gic" | "arm,gic-400"))
-        {
+        if !node.compatibles().any(|c| {
+            matches!(
+                c,
+                "arm,arm11mp-gic" | "arm,cortex-a9-gic" | "arm,gic-400" | "arm,pl390"
+            )
+        }) {
             return None;
         }
         for reg in node.reg()? {
@@ -141,7 +143,31 @@ pub(super) fn map_interrupt_controller() {
     .expect("ARM32 requires a supported GIC in FDT");
 }
 
+/// Publish every boot-owned device page to the shared platform memory map.
+/// Runtime page-table reconstruction consumes this resource list, not DEVICES.
+fn publish_device_resources() {
+    use crate::mem::{MemoryDescriptor, MemoryType};
+    for range in DEVICES.iter() {
+        if crate::mem::memory_map().iter().any(|entry| {
+            entry.memory_type == MemoryType::Mmio
+                && entry.physical_start <= range.start
+                && entry
+                    .physical_start
+                    .checked_add(entry.size_in_bytes)
+                    .is_some_and(|end| end >= range.end)
+        }) {
+            continue;
+        }
+        crate::mem::add_memory_descriptor(MemoryDescriptor::new_with_range(
+            range.clone(),
+            MemoryType::Mmio,
+        ))
+        .expect("ARM32 device resource conflicts with the platform memory map");
+    }
+}
+
 pub(super) fn finish() -> ! {
+    publish_device_resources();
     let mut table = crate::mem::mmu::new_boot_table();
     let ram_flags = PteConfig {
         read: true,

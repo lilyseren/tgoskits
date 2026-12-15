@@ -109,3 +109,35 @@ one direct board GIC rather than the EB MPCore cascaded-interrupt topology.
 Use its own RAM/load configuration and truthful PL390/SP804/PL011 FDT resources;
 never use 3DS physical addresses on that board. The small loader handoff is a
 Linux ARM ABI transport, not a replacement runtime.
+
+
+## Original QEMU startup reaches runtime scheduler resource creation
+
+QEMU 8.2 `realview-eb -cpu arm11mpcore -smp 1 -m 128M`, paired with the
+RealView board DTS and 1 MiB physical-load config, now runs the original ELF.
+`scripts/run-armv6k-realview.py` assembles only a Linux ARM FDT handoff, launches
+that original image and preserves the previous UART log. Windows can tail the
+actual serial log; no synthetic startup messages are written into it.
+
+Two ARM integration defects were found from actual startup and repaired:
+1. FDT access preceded prepare_primary's image-range publication. Move the
+   publication first; the original shared address conversion needs that state.
+2. Boot GIC/SP804 mappings were missing from the shared physical resource map.
+   The reconstructed runtime root retained only the UART from that directory.
+   GDB's first exception snapshot showed DFAR=90011004, DFSR=7, at the SP804
+   read. Publish all registered boot MMIO pages before the final handoff, so
+   original ax-mm reconstructs them normally. Later 02020202 diagnostics were
+   recursive secondary faults, not the original failed access.
+
+Observed after those fixes: early UART, final boot root/stack handoff, original
+ArceOS runtime banner, CPU-local boot binding, original buddy-slab allocator,
+and new runtime kernel root; next panic is `failed to allocate idle stack:
+Platform` in thread_resources.rs. M1 (fully initialized shared runtime) and
+Starry main initialization are still unproven. GIC probe/IRQ completion and
+original task switches have not yet been exercised by this original runtime.
+
+The reduced-LTO QEMU command is still the original build entry:
+`CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_BUILD_JOBS=2 cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/StarryOS/configs/board/qemu-realview-eb-armv6k.toml --smp 1`.
+Normal release/LTO first link took about 23 minutes; these resource fixes take
+about two minutes to rebuild without LTO. Build options do not change kernel
+algorithms. RealView addresses belong to its DTS/config, not the CPU backend.

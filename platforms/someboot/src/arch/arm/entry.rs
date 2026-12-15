@@ -10,17 +10,6 @@ extern "C" fn __arm_primary_entry(fdt_paddr: usize) -> ! {
         crate::fdt::FDT_ADDR = fdt_paddr;
     }
     super::trap::setup();
-    let mut memories = crate::fdt::memories().peekable();
-    assert!(
-        memories.peek().is_some(),
-        "ARM32 direct boot requires FDT RAM"
-    );
-    for range in memories {
-        assert!(
-            super::addrspace::check_physical_range(&range),
-            "ARM32 RAM exceeds physical window"
-        );
-    }
     unsafe extern "C" {
         static __kernel_code_end: u8;
     }
@@ -33,6 +22,19 @@ extern "C" fn __arm_primary_entry(fdt_paddr: usize) -> ! {
         },
         None,
     );
+    // FDT access uses the relocated physical-address conversion, which needs
+    // the image range published by prepare_primary before any RAM iteration.
+    let mut memories = crate::fdt::memories().peekable();
+    assert!(
+        memories.peek().is_some(),
+        "ARM32 direct boot requires FDT RAM"
+    );
+    for range in memories {
+        assert!(
+            super::addrspace::check_physical_range(&range),
+            "ARM32 RAM exceeds physical window"
+        );
+    }
     crate::entry::finish_primary();
     super::mapping::map_interrupt_controller();
     super::clock::initialize();

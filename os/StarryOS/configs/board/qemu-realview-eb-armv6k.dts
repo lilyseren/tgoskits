@@ -1,0 +1,40 @@
+/dts-v1/;
+/memreserve/ 0x00000000 0x00100000;
+/ {
+    model = "QEMU RealView EB ARM11 Starry bring-up";
+    compatible = "arm,realview-eb";
+    #address-cells = <1>;
+    #size-cells = <1>;
+    interrupt-parent = <&gic>;
+    chosen {
+        stdout-path = "serial0:115200n8";
+        bootargs = "";
+    };
+    aliases { serial0 = &uart0; };
+    memory@0 { device_type = "memory"; reg = <0x0 0x08000000>; };
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        cpu@0 { device_type = "cpu"; compatible = "arm,arm11mpcore"; reg = <0>; };
+    };
+    gic: interrupt-controller@10041000 {
+        compatible = "arm,pl390";
+        reg = <0x10041000 0x1000>, <0x10040000 0x1000>;
+        interrupt-controller;
+        #interrupt-cells = <3>;
+        #address-cells = <0>;
+    };
+    uart0: uart@10009000 {
+        compatible = "arm,pl011", "arm,primecell";
+        reg = <0x10009000 0x1000>;
+        clock-frequency = <24000000>;
+        current-speed = <115200>;
+        interrupts = <0 12 4>;
+    };
+    timer@10011000 {
+        compatible = "arm,sp804", "arm,primecell";
+        reg = <0x10011000 0x1000>;
+        clock-frequency = <1000000>;
+        interrupts = <0 4 4>;
+    };
+};
