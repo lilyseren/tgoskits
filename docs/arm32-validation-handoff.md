@@ -6,7 +6,7 @@
 
 - CPU 后端：SVC/IRQ/abort 入口、UserContext 返回、用户 TLS、异常表修复、用户原子访问、VFPv2 eager 保存/恢复已写入原 ax-cpu。
 - 回溯：ARM-state r11 帧链、ARM/Thumb 返回地址调整与 AXBT ARM 架构标签已补入原组件和生成器。
-- 原版构建在 ax-cpu/axbacktrace 后继续，当前阻塞为 someboot 没有 ARM 架构运行时模块；原版内核尚未启动。
+- 原版构建在 ax-cpu/axbacktrace 后继续，someboot 架构模块已接入并参与原版编译，当前已推进到驱动层的 32 位 ABI 错误；原版内核尚未启动。
 - Windows 独立诊断消费者有上一阶段未完成验证的改动，不能当作本次交付固件；此前固件不因此获得新入口的运行证明。
 
 ## 必要的运行验证
@@ -28,3 +28,5 @@ cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/Starry
 ```
 
 保留日志 `/home/codex/projects/3ds-rustos/starry-arm32-build.log`。尚无可供启动的原版 ARM32 内核产物，不应把旧独立 FIRM 的启动当成该命令成功。
+
+新增待测：原 someboot 高地址入口、UART Device 页映射、16 KiB 根分配、最终根与栈交接、无 CPU-local 的 boot trap。SP804 回绕/频率/IRQ、GIC 父域和用户根低向量保留尚待接通验证；Old 3DS 不能使用 SP804 代替 SoC 时钟。

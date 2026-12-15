@@ -1,4 +1,4 @@
-pub(super) fn find_enabled_node<'a, T>(
+pub(crate) fn find_enabled_node<'a, T>(
     fdt: &fdt_raw::Fdt<'a>,
     mut select: impl FnMut(&fdt_raw::Node<'a>, &[Bus<'a>]) -> Option<T>,
 ) -> Option<T> {
@@ -29,12 +29,12 @@ pub(super) fn find_enabled_node<'a, T>(
     None
 }
 
-pub(super) struct Bus<'a> {
+pub(crate) struct Bus<'a> {
     #[cfg(any(not(target_arch = "riscv64"), test))]
-    pub(super) name: &'a str,
+    pub(crate) name: &'a str,
     ranges: Option<fdt_raw::data::Bytes<'a>>,
     address_cells: u8,
-    pub(super) size_cells: u8,
+    pub(crate) size_cells: u8,
     parent_cells: u8,
 }
 
@@ -70,7 +70,7 @@ impl Bus<'_> {
 }
 
 /// Translates one full resource span through all ancestors below the root.
-pub(super) fn translate_resource(buses: &[Bus<'_>], mut address: u64, len: usize) -> Option<u64> {
+pub(crate) fn translate_resource(buses: &[Bus<'_>], mut address: u64, len: usize) -> Option<u64> {
     address.checked_add(len as u64)?;
     for bus in buses.iter().skip(1).rev() {
         address = bus.translate(address, len as u64)?;

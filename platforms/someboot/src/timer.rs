@@ -171,7 +171,16 @@ pub fn duration_to_ticks_at_frequency(duration: Duration, freq: usize) -> usize 
 #[inline]
 #[cfg(not(target_arch = "x86_64"))]
 pub fn elapsed() -> Duration {
-    ticks_to_duration(ticks())
+    #[cfg(target_arch = "arm")]
+    {
+        // Preserve the extended hardware counter on 32-bit hosts.
+        let nanos = crate::arch::clock_ticks64() as u128 * NANOS_PER_SEC as u128 / freq() as u128;
+        Duration::from_nanos(nanos.min(u64::MAX as u128) as u64)
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        ticks_to_duration(ticks())
+    }
 }
 
 #[cfg(test)]

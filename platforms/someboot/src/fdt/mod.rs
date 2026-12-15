@@ -2,7 +2,7 @@ mod capacity;
 pub(crate) use capacity::{CPU_CAPACITY_SCALE, CpuCapacities};
 mod earlycon;
 mod memory;
-mod resource;
+pub(crate) mod resource;
 pub(crate) use earlycon::confirms_uart;
 #[cfg(not(target_arch = "riscv64"))]
 pub(crate) use earlycon::stdout_registers as stdout_console;

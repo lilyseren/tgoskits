@@ -18,6 +18,10 @@ cfg_select! {
         #[macro_use]
         pub mod console;
 
+        #[cfg(target_arch = "arm")]
+        #[path = "arch/arm/mod.rs"]
+        pub mod arch;
+
         #[cfg(target_arch = "loongarch64")]
         #[path = "arch/loongarch64/mod.rs"]
         pub mod arch;
@@ -41,6 +45,7 @@ cfg_select! {
         pub(crate) mod consts;
         #[cfg(efi)]
         mod efi_stub;
+        #[cfg(not(target_arch = "arm"))]
         mod elf;
         mod entropy;
         mod entry;

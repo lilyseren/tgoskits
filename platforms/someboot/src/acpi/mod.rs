@@ -6,7 +6,15 @@ use acpi::{
     sdt::{SdtHeader, Signature, fadt::Fadt},
 };
 
+#[cfg(not(target_arch = "arm"))]
 pub mod cpu;
+#[cfg(target_arch = "arm")]
+pub mod cpu {
+    // ARM32 direct boot obtains CPU identities from FDT, not ACPI MADT.
+    pub fn cpu_id_list() -> Option<core::iter::Empty<usize>> {
+        None
+    }
+}
 #[cfg(not(target_arch = "riscv64"))]
 pub(crate) mod earlycon;
 mod handle;

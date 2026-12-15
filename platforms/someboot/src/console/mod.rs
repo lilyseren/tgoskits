@@ -893,6 +893,16 @@ pub(crate) fn activate_port(base: u16, clock: u32) {
 /// A checked boot resource covers the hardware window and the boot CPU has
 /// exclusive access to the device.
 pub(crate) unsafe fn activate_mmio(spec: MmioUart) -> Result<(), EarlyUartInitError> {
+    #[cfg(target_arch = "arm")]
+    let base = NonNull::new(
+        <crate::arch::Arch as crate::ArchTrait>::ioremap_device(
+            spec.paddr,
+            spec.kind.register_len(),
+        )
+        .ok_or(EarlyUartInitError::InvalidUartAddress)?,
+    )
+    .ok_or(EarlyUartInitError::InvalidUartAddress)?;
+    #[cfg(not(target_arch = "arm"))]
     let base =
         NonNull::new(_fixmap_io(spec.paddr)).ok_or(EarlyUartInitError::InvalidUartAddress)?;
     with_boot_console(|console| {

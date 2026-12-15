@@ -18,7 +18,10 @@ pub const KB: usize = 1024;
 pub const MB: usize = 1024 * KB;
 pub const GB: usize = 1024 * MB;
 /// Alignment of the boot page-table mapping, not physical KImage ownership.
+#[cfg(not(target_arch = "arm"))]
 pub const KIMAGE_MAP_ALIGN: usize = 2 * MB;
+#[cfg(target_arch = "arm")]
+pub const KIMAGE_MAP_ALIGN: usize = MB;
 
 /// Invalid platform virtual-address geometry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
