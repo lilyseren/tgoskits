@@ -92,6 +92,10 @@ pub fn sys_lstat(
     sys_fstatat(current, AT_FDCWD, path, statbuf, AT_SYMLINK_NOFOLLOW)
 }
 
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub fn sys_fstatat(
     current: &crate::task::UserTaskRef,
     dirfd: i32,
@@ -420,11 +424,11 @@ fn write_stat(
         #[cfg(target_arch = "x86_64")]
         fields.put_field(offset_of!(stat, __pad0), &value.__pad0)?;
         fields.put_field(offset_of!(stat, st_rdev), &value.st_rdev)?;
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
         fields.put_field(offset_of!(stat, __pad1), &value.__pad1)?;
         fields.put_field(offset_of!(stat, st_size), &value.st_size)?;
         fields.put_field(offset_of!(stat, st_blksize), &value.st_blksize)?;
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
         fields.put_field(offset_of!(stat, __pad2), &value.__pad2)?;
         fields.put_field(offset_of!(stat, st_blocks), &value.st_blocks)?;
         fields.put_field(offset_of!(stat, st_atime), &value.st_atime)?;

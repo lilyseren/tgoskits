@@ -1,6 +1,10 @@
 //! User task management.
 
 mod allocation;
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 mod bounded_stack;
 mod cgroup_exit_invariant;
 mod cred;

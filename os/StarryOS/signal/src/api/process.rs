@@ -504,10 +504,7 @@ fn kernel_sigaction_words(
 
 #[cfg(sa_restorer)]
 const _: () = {
-    assert!(
-        size_of::<kernel_sigaction>()
-            == 2 * size_of::<usize>() + size_of::<SignalSet>() + size_of::<SignalSet>()
-    );
+    assert!(size_of::<kernel_sigaction>() == 3 * size_of::<usize>() + size_of::<SignalSet>());
     assert!(offset_of!(kernel_sigaction, sa_handler_kernel) == 0);
     assert!(offset_of!(kernel_sigaction, sa_flags) == size_of::<usize>());
     assert!(offset_of!(kernel_sigaction, sa_restorer) == 2 * size_of::<usize>());

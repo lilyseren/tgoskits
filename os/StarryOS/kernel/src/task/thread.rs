@@ -779,6 +779,10 @@ impl Thread {
     /// `handle_page_fault` checks this marker before the thread's faultable
     /// user-memory scopes, so a no-fault read keeps its promise even when a
     /// probe exception interrupted an in-progress faultable user copy.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub(crate) fn enter_no_fault_user_read(&self) -> UserMemoryAccessGuard<'_> {
         self.lifecycle.no_fault_user_read.enter()
     }

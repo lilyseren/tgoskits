@@ -469,6 +469,10 @@ impl ProcessData {
             .and_then(|stop| stop.siginfo)
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn set_ptrace_stop_siginfo_for(
         &self,
         tid: TidNumber,
@@ -497,10 +501,18 @@ impl ProcessData {
         !self.ptrace.stops.lock().contains_key(&tid)
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn ptrace_stop_user_context_for(&self, tid: TidNumber) -> Option<UserContext> {
         self.ptrace.stops.lock().get(&tid).map(|stop| stop.uctx)
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn set_ptrace_stop_user_context_for(&self, tid: TidNumber, uctx: UserContext) -> bool {
         let mut stops = self.ptrace.stops.lock();
         let Some(stop) = stops.get_mut(&tid) else {
@@ -629,6 +641,10 @@ impl ProcessData {
             .store(if val { tid.get() } else { 0 }, Ordering::Release);
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn is_ptrace_singlestep_for(&self, tid: TidNumber) -> bool {
         self.ptrace.singlestep_tid.load(Ordering::Acquire) == tid.get()
     }
@@ -638,6 +654,10 @@ impl ProcessData {
     /// This is only a lock-free slow-path selector. The stored TID remains the
     /// source of truth and must be compared after resolving the current
     /// thread's root-namespace TID.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn has_ptrace_singlestep_work(&self) -> bool {
         self.ptrace.singlestep_tid.load(Ordering::Acquire) != 0
     }
@@ -811,6 +831,10 @@ impl ProcessData {
         target_arch = "loongarch64",
         target_arch = "x86_64"
     )))]
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn save_current_fp_for_ptrace(&self, _tid: TidNumber) {}
 
     #[cfg(target_arch = "x86_64")]
@@ -892,10 +916,18 @@ impl ProcessData {
             .expect("ptrace resume must restore FPU state in ordinary current task context");
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn ptrace_stop_fp_data_for(&self, tid: TidNumber) -> Option<PtraceStopFpData> {
         self.ptrace.stop_fp_data.lock().get(&tid).copied()
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn set_ptrace_stop_fp_data_for(&self, tid: TidNumber, data: PtraceStopFpData) -> bool {
         self.ptrace.stop_fp_data.lock().insert(tid, data).is_some()
     }

@@ -6,12 +6,16 @@ use ax_net::{
     CMsgData, IpCmsg, RecvFlags, RecvOptions, SendFlags, SendOptions, SocketAddrEx, SocketCmsg,
 };
 use ax_runtime::hal::time::monotonic_time;
+#[cfg(not(target_arch = "arm"))]
+use linux_raw_sys::net::SCM_TIMESTAMP;
+#[cfg(target_arch = "arm")]
+use linux_raw_sys::net::SO_TIMESTAMP_OLD as SCM_TIMESTAMP;
 use linux_raw_sys::{
     general::{timespec, timeval},
     net::{
         IP_TOS, IP_TTL, IPPROTO_IPV6, IPV6_TCLASS, MSG_CMSG_CLOEXEC, MSG_CTRUNC, MSG_DONTWAIT,
-        MSG_OOB, MSG_PEEK, MSG_TRUNC, SCM_CREDENTIALS, SCM_TIMESTAMP, SOL_SOCKET, cmsghdr, mmsghdr,
-        msghdr, sockaddr, socklen_t, ucred,
+        MSG_OOB, MSG_PEEK, MSG_TRUNC, SCM_CREDENTIALS, SOL_SOCKET, cmsghdr, mmsghdr, msghdr,
+        sockaddr, socklen_t, ucred,
     },
 };
 

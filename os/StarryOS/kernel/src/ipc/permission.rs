@@ -21,20 +21,22 @@ pub struct IpcPerm {
     /// Key supplied to msgget(2)
     pub key: __kernel_key_t,
     /// Effective UID of owner
-    pub uid: __kernel_uid_t,
+    pub uid: u32,
     /// Effective GID of owner
-    pub gid: __kernel_gid_t,
+    pub gid: u32,
     /// Effective UID of creator
-    pub cuid: __kernel_uid_t,
+    pub cuid: u32,
     /// Effective GID of creator
-    pub cgid: __kernel_gid_t,
-    /// Permissions (least significant 9 bits define access permissions)
-    pub mode: __kernel_mode_t,
+    pub cgid: u32,
+    /// IPC64 mode word; ARM EABI stores u16 mode plus two zero padding bytes.
+    /// Permission updates use only the least significant 9 bits.
+    pub mode: u32,
     /// Sequence number
     pub seq: c_ushort,
     /// Padding
     pub pad: c_ushort,
     /// Explicitly initialized ABI alignment bytes before the 64-bit fields.
+    #[cfg(target_pointer_width = "64")]
     pub alignment_pad: u32,
     /// Unused field
     pub unused0: c_long,
@@ -45,7 +47,7 @@ pub struct IpcPerm {
 impl IpcPerm {
     /// Applies the fields that Linux permits userspace to change via IPC_SET.
     pub(crate) fn update_from_user(&mut self, requested: &Self) {
-        const PERMISSION_BITS: __kernel_mode_t = 0o777;
+        const PERMISSION_BITS: u32 = 0o777;
 
         self.uid = requested.uid;
         self.gid = requested.gid;
@@ -73,3 +75,39 @@ pub(crate) fn has_ipc_permission(
         (perm.mode & if is_write { OTHER_WRITE } else { OTHER_READ }) != 0
     }
 }
+
+// Linux ipc64_perm uses 32-bit UIDs even where legacy __kernel_uid_t is u16.
+const _: () = {
+    assert!(
+        core::mem::size_of::<IpcPerm>()
+            == if cfg!(target_pointer_width = "32") {
+                36
+            } else {
+                48
+            }
+    );
+    assert!(core::mem::offset_of!(IpcPerm, mode) == 20);
+    assert!(core::mem::offset_of!(IpcPerm, seq) == 24);
+};
+
+/// IPC64 timestamp: signed long on LP64, low/high native words on ARM EABI.
+#[repr(C)]
+#[derive(Clone, Copy, AnyBitPattern, bytemuck::NoUninit)]
+pub(crate) struct IpcTimestamp {
+    low: c_long,
+    #[cfg(target_pointer_width = "32")]
+    high: u32,
+}
+impl IpcTimestamp {
+    pub(crate) const fn from_secs(seconds: u64) -> Self {
+        Self {
+            low: seconds as c_long,
+            #[cfg(target_pointer_width = "32")]
+            high: (seconds >> 32) as u32,
+        }
+    }
+    pub(crate) fn now() -> Self {
+        Self::from_secs(ax_runtime::hal::time::wall_time().as_secs())
+    }
+}
+const _: () = assert!(size_of::<IpcTimestamp>() == 8);

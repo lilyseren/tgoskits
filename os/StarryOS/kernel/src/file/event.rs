@@ -40,6 +40,10 @@ impl EventFd {
     /// That saturated state reports POLLERR until userspace consumes it; the
     /// completion must not be discarded merely because userspace filled the
     /// counter. Call only from task/deferred context for poll fan-out.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub(crate) fn signal_kernel_saturating(&self, value: u64) {
         if value == 0 {
             return;

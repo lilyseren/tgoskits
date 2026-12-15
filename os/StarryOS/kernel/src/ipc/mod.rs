@@ -14,7 +14,7 @@ mod permission;
 pub mod shm;
 
 pub use permission::IpcPerm;
-pub(crate) use permission::has_ipc_permission;
+pub(crate) use permission::{IpcTimestamp, has_ipc_permission};
 
 static IPC_ID: AtomicI32 = AtomicI32::new(0);
 

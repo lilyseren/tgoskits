@@ -206,6 +206,10 @@ pub type IoSrc<'a> = dyn ReadBuf + 'a;
 ///
 /// A dma-buf has no file cursor. It accepts only `SEEK_SET(0)` and
 /// `SEEK_END(0)` so userspace can query the exported buffer size.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub(crate) fn dma_buf_seek(size: u64, pos: ax_io::SeekFrom) -> StarryResult<u64> {
     match pos {
         ax_io::SeekFrom::Start(0) => Ok(0),

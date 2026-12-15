@@ -33,6 +33,10 @@ pub(crate) struct SharedMappingParts {
 
 #[derive(Clone, Copy)]
 pub(crate) enum OffsetMode {
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     Bytes,
     Resolved,
 }
@@ -184,6 +188,10 @@ impl SharedMapping {
     }
 
     /// Maps pages in the order requested by the opened file.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub(crate) fn pages(pages: Vec<PhysAddr>, owner: Option<BackingOwner>) -> Self {
         Self::new(move |placement| {
             let length = placement.length.min(pages.len() * PAGE_SIZE_4K);

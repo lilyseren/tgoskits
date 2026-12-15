@@ -12,8 +12,8 @@ use linux_raw_sys::general::CAP_SYS_RAWIO;
 use linux_raw_sys::general::{
     CAP_CHOWN, CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH, CAP_FOWNER, CAP_IPC_LOCK, CAP_KILL,
     CAP_LAST_CAP, CAP_MKNOD, CAP_NET_RAW, CAP_PERFMON, CAP_SETGID, CAP_SETPCAP, CAP_SETUID,
-    CAP_SYS_ADMIN, CAP_SYS_BOOT, CAP_SYS_CHROOT, CAP_SYS_MODULE, CAP_SYS_NICE, CAP_SYS_PTRACE, CAP_SYS_RESOURCE,
-    CAP_SYS_TIME,
+    CAP_SYS_ADMIN, CAP_SYS_BOOT, CAP_SYS_CHROOT, CAP_SYS_MODULE, CAP_SYS_NICE, CAP_SYS_PTRACE,
+    CAP_SYS_RESOURCE, CAP_SYS_TIME,
 };
 
 const CAP_MASK: u64 = (1u64 << (CAP_LAST_CAP + 1)) - 1;
@@ -255,11 +255,19 @@ impl Cred {
     ///
     /// Linux keeps `CAP_SYS_ADMIN` as a compatibility fallback for
     /// `CAP_PERFMON`.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn has_cap_perfmon(&self) -> bool {
         self.has_cap(CAP_PERFMON) || self.has_cap_sys_admin()
     }
 
     /// Check whether this credential may send signals across UID boundaries.
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn has_cap_kill(&self) -> bool {
         self.has_cap(CAP_KILL)
     }
@@ -282,6 +290,10 @@ impl Cred {
 
     /// Check whether this credential may load or unload kernel modules
     /// (equivalent to `CAP_SYS_MODULE`).
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn has_cap_sys_module(&self) -> bool {
         self.has_cap(CAP_SYS_MODULE)
     }

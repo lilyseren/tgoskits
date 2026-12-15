@@ -81,11 +81,11 @@ fn positioned_write_file(file_like: &Arc<dyn FileLike>) -> StarryResult<&File> {
     Ok(file)
 }
 
-fn offset_from_hilo(pos_l: __kernel_off_t, _pos_h: usize) -> __kernel_off_t {
+fn offset_from_hilo(pos_l: __kernel_off_t, _pos_h: usize) -> i64 {
     #[cfg(target_pointer_width = "32")]
     {
         let offset = ((_pos_h as u64) << 32) | (pos_l as u32 as u64);
-        offset as i64 as __kernel_off_t
+        offset as i64
     }
 
     #[cfg(target_pointer_width = "64")]
@@ -296,12 +296,7 @@ pub fn sys_ftruncate(fd: c_int, length: __kernel_off_t) -> StarryResult<isize> {
     Ok(0)
 }
 
-pub fn sys_fallocate(
-    fd: c_int,
-    mode: u32,
-    offset: __kernel_off_t,
-    len: __kernel_off_t,
-) -> StarryResult<isize> {
+pub fn sys_fallocate(fd: c_int, mode: u32, offset: i64, len: i64) -> StarryResult<isize> {
     debug!("sys_fallocate <= fd: {fd}, mode: {mode}, offset: {offset}, len: {len}");
     // Linux resolves the descriptor before entering vfs_fallocate, but range
     // and mode checks precede write access and inode-type checks after that.
@@ -475,12 +470,7 @@ pub fn sys_sync_file_range(fd: c_int, offset: i64, nbytes: i64, flags: u32) -> S
     Ok(0)
 }
 
-pub fn sys_fadvise64(
-    fd: c_int,
-    offset: __kernel_off_t,
-    len: __kernel_off_t,
-    advice: u32,
-) -> StarryResult<isize> {
+pub fn sys_fadvise64(fd: c_int, offset: i64, len: i64, advice: u32) -> StarryResult<isize> {
     debug!("sys_fadvise64 <= fd: {fd}, offset: {offset}, len: {len}, advice: {advice}");
     // Validate fd first: invalid/closed → EBADF, non-file/non-dir → ESPIPE.
     // Linux fadvise64 accepts regular files, directories, and memfd fds
@@ -506,7 +496,7 @@ pub fn sys_pread64(
     fd: c_int,
     buf: *mut u8,
     len: usize,
-    offset: __kernel_off_t,
+    offset: i64,
 ) -> StarryResult<isize> {
     // Linux validates the signed offset before resolving the descriptor.  In
     // particular, pread64(-1, ..., -1) returns EINVAL rather than EBADF.
@@ -525,7 +515,7 @@ pub fn sys_pwrite64(
     fd: c_int,
     buf: *const u8,
     len: usize,
-    offset: __kernel_off_t,
+    offset: i64,
 ) -> StarryResult<isize> {
     if offset < 0 {
         return Err(StarryError::InvalidInput);
@@ -570,7 +560,7 @@ pub fn sys_preadv(
     if offset < 0 {
         return Err(StarryError::InvalidInput);
     }
-    sys_preadv2(current, fd, iov, iovcnt, offset, 0, 0)
+    sys_preadv2(current, fd, iov, iovcnt, pos_l, pos_h, 0)
 }
 
 pub fn sys_pwritev(
@@ -586,7 +576,7 @@ pub fn sys_pwritev(
     if offset < 0 {
         return Err(StarryError::InvalidInput);
     }
-    sys_pwritev2(current, fd, iov, iovcnt, offset, 0, 0)
+    sys_pwritev2(current, fd, iov, iovcnt, pos_l, pos_h, 0)
 }
 
 /// Validate preadv2/pwritev2 flags.

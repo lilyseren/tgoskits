@@ -1,6 +1,5 @@
 use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
 
-use ax_runtime::hal::time::monotonic_time_nanos;
 use bytemuck::AnyBitPattern;
 use linux_raw_sys::general::*;
 
@@ -9,7 +8,7 @@ use super::{
 };
 use crate::{
     Errno, StarryError, StarryResult,
-    ipc::{IpcPerm, has_ipc_permission, next_ipc_id},
+    ipc::{IpcPerm, IpcTimestamp, has_ipc_permission, next_ipc_id},
     mm::{VmMutPtr, VmPtr, vm_load, vm_write_slice},
     sync::Mutex,
     task::{PidNamespaceId, PidSnapshot, WaitQueue as MsgWaitQueue},
@@ -23,11 +22,11 @@ pub struct msqid_ds {
     /// operation permission struct
     pub msg_perm: IpcPerm,
     /// time of last msgsnd()
-    pub msg_stime: __kernel_time_t,
+    pub msg_stime: IpcTimestamp,
     /// time of last msgrcv()
-    pub msg_rtime: __kernel_time_t,
+    pub msg_rtime: IpcTimestamp,
     /// time of last change by msgctl()
-    pub msg_ctime: __kernel_time_t,
+    pub msg_ctime: IpcTimestamp,
     /// current number of bytes on queue
     pub msg_cbytes: __kernel_size_t,
     /// number of messages in queue
@@ -38,6 +37,8 @@ pub struct msqid_ds {
     pub msg_lspid: __kernel_pid_t,
     /// pid of last msgrcv()
     pub msg_lrpid: __kernel_pid_t,
+    #[cfg(target_arch = "arm")]
+    __reserved: [u32; 2],
 }
 
 impl msqid_ds {
@@ -49,21 +50,24 @@ impl msqid_ds {
                 gid,
                 cuid: uid,
                 cgid: gid,
-                mode,
+                mode: mode as _,
                 seq: 0,
                 pad: 0,
+                #[cfg(target_pointer_width = "64")]
                 alignment_pad: 0,
                 unused0: 0,
                 unused1: 0,
             },
-            msg_stime: 0,
-            msg_rtime: 0,
-            msg_ctime: monotonic_time_nanos() as __kernel_time_t,
+            msg_stime: IpcTimestamp::from_secs(0),
+            msg_rtime: IpcTimestamp::from_secs(0),
+            msg_ctime: IpcTimestamp::now(),
             msg_cbytes: 0,
             msg_qnum: 0,
             msg_qbytes: MSGMNB as __kernel_size_t,
             msg_lspid: 0,
             msg_lrpid: 0,
+            #[cfg(target_arch = "arm")]
+            __reserved: [0; 2],
         }
     }
 }
@@ -587,7 +591,7 @@ pub fn sys_msgsnd(
         if !queue_would_exceed(&msg_queue, data_len) {
             msg_queue.enqueue_message(mtype, data_vec)?;
             msg_queue.last_sender = Some(sender);
-            msg_queue.msqid_ds.msg_stime = monotonic_time_nanos() as _;
+            msg_queue.msqid_ds.msg_stime = IpcTimestamp::now();
 
             let recv_wait_queue = msg_queue.recv_wait_queue.clone();
             drop(msg_queue);
@@ -752,11 +756,11 @@ pub fn sys_msgrcv(
     // Update queue statistics (normal mode only)
     if should_remove {
         msg_queue.last_receiver = Some(receiver.clone());
-        msg_queue.msqid_ds.msg_rtime = monotonic_time_nanos() as _;
+        msg_queue.msqid_ds.msg_rtime = IpcTimestamp::now();
     } else {
         // MSG_COPY mode: only update last receiver info, do not update queue statistics
         msg_queue.last_receiver = Some(receiver);
-        msg_queue.msqid_ds.msg_rtime = monotonic_time_nanos() as _;
+        msg_queue.msqid_ds.msg_rtime = IpcTimestamp::now();
     }
 
     let send_wait_queue = msg_queue.send_wait_queue.clone();
@@ -863,6 +867,7 @@ pub fn sys_msgctl(
             mode: 0o600,
             pad: 0,
             seq: 0,
+            #[cfg(target_pointer_width = "64")]
             alignment_pad: 0,
             unused0: 0,
             unused1: 0,
@@ -870,14 +875,16 @@ pub fn sys_msgctl(
 
         let info_ds = msqid_ds {
             msg_perm,
-            msg_stime: 0,
-            msg_rtime: 0,
-            msg_ctime: 0,
-            msg_cbytes: ns_total_bytes as u64,
-            msg_qnum: ns_queues_count as u64,
-            msg_qbytes: MSGMNB as u64,
+            msg_stime: IpcTimestamp::from_secs(0),
+            msg_rtime: IpcTimestamp::from_secs(0),
+            msg_ctime: IpcTimestamp::from_secs(0),
+            msg_cbytes: ns_total_bytes as __kernel_size_t,
+            msg_qnum: ns_queues_count as __kernel_size_t,
+            msg_qbytes: MSGMNB as __kernel_size_t,
             msg_lspid: 0,
             msg_lrpid: 0,
+            #[cfg(target_arch = "arm")]
+            __reserved: [0; 2],
         };
 
         let ptr = buf as *mut msqid_ds;
@@ -963,14 +970,14 @@ pub fn sys_msgctl(
         // Update queue size limit (requires privilege check)
         let old_qbytes = msg_queue.msqid_ds.msg_qbytes;
         if user_buf.msg_qbytes != old_qbytes {
-            if user_buf.msg_qbytes > MSGMNB as u64 && !is_privileged {
+            if user_buf.msg_qbytes > MSGMNB as __kernel_size_t && !is_privileged {
                 return Err(StarryError::from(Errno::EPERM)); // EPERM - requires privilege to exceed MSGMNB
             }
             msg_queue.msqid_ds.msg_qbytes = user_buf.msg_qbytes;
         }
 
         // Update modification time
-        msg_queue.msqid_ds.msg_ctime = monotonic_time_nanos() as _;
+        msg_queue.msqid_ds.msg_ctime = IpcTimestamp::now();
 
         if user_buf.msg_qbytes > old_qbytes {
             let send_wait_queue = msg_queue.send_wait_queue.clone();
@@ -982,7 +989,7 @@ pub fn sys_msgctl(
     }
     if cmd == IPC_RMID {
         msg_queue.mark_removed = true;
-        msg_queue.msqid_ds.msg_ctime = monotonic_time_nanos() as _;
+        msg_queue.msqid_ds.msg_ctime = IpcTimestamp::now();
         // Note: Linux keeps queued messages until drained; we clear immediately.
         msg_queue.messages.clear();
         msg_queue.total_bytes = 0;

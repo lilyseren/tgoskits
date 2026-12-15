@@ -57,6 +57,10 @@ const TRACE_CMDLINE_CACHE_SIZE: usize = 4096;
 ///
 /// Returns `None` if the id is unknown or the registry has not been
 /// initialized yet.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub fn lookup_ext_tracepoint(id: u32) -> Option<KernelExtTracePoint> {
     TRACE_STATE.ext_tracepoints.get()?.get(&id).cloned()
 }
@@ -66,6 +70,10 @@ pub fn lookup_ext_tracepoint(id: u32) -> Option<KernelExtTracePoint> {
 ///
 /// Returns `None` if no tracepoint matches or the registry has not been
 /// initialized yet.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub fn find_ext_tracepoint_by_name(name: &str) -> Option<KernelExtTracePoint> {
     for ext_tp in TRACE_STATE.ext_tracepoints.get()?.values() {
         if ext_tp.trace_point().name() == name {

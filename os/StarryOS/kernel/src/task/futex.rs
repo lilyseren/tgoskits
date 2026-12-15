@@ -148,7 +148,10 @@ fn map_park_error(error: scheduler::thread::TaskError) -> FutexAccessError {
     error.into()
 }
 
-fn reserve_waiter_slot<T>(queue: &mut VecDeque<T>, additional: usize) -> Result<(), FutexAccessError> {
+fn reserve_waiter_slot<T>(
+    queue: &mut VecDeque<T>,
+    additional: usize,
+) -> Result<(), FutexAccessError> {
     queue
         .try_reserve(additional)
         .map_err(|_| FutexAccessError::Operation(crate::Errno::ENOMEM))
@@ -486,8 +489,7 @@ impl WaitQueue {
             // completed before this guard is acquired because VecDeque growth
             // may sleep; its bounded allocation failure is reported as
             // ENOMEM instead of entering the publication transaction.
-            let publication =
-                scheduler::thread::current::begin_current_park_with_preempt_guard()
+            let publication = scheduler::thread::current::begin_current_park_with_preempt_guard()
                 .map_err(map_park_error)?;
             if matches!(publication.start(), CurrentParkStart::Notified) {
                 let deadline_expired =
@@ -730,12 +732,12 @@ impl FutexKey {
 }
 
 fn mix_futex_hash(first: usize, second: usize) -> usize {
-    let mut value = first ^ second.rotate_left(17);
+    let mut value = (first as u64) ^ (second as u64).rotate_left(17);
     value ^= value >> 30;
-    value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9usize);
+    value = value.wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
     value ^= value >> 27;
-    value = value.wrapping_mul(0x94d0_49bb_1331_11ebusize);
-    value ^ (value >> 31)
+    value = value.wrapping_mul(0x94d0_49bb_1331_11ebu64);
+    (value ^ (value >> 31)) as usize
 }
 
 struct FutexBucketWaiter {
@@ -1040,8 +1042,7 @@ impl ResolvedFutex<'_> {
             // scheduler and domain-queue publication non-preemptible so a
             // same-CPU producer cannot observe the task as parked before its
             // waiter is authoritative.
-            let publication =
-                scheduler::thread::current::begin_current_park_with_preempt_guard()
+            let publication = scheduler::thread::current::begin_current_park_with_preempt_guard()
                 .map_err(map_park_error)?;
             if matches!(publication.start(), CurrentParkStart::Notified) {
                 let deadline_expired = deadline.is_some_and(|deadline| deadline.lag().is_some());
@@ -1660,7 +1661,7 @@ fn futex_publication_guard_is_transactional_for_test() -> bool {
         namespace::NsProxy,
         task::{
             PidReservation, PidReservationKind, Process, ProcessData, ProcessDataInit,
-            ProcessImage, ROOT_PID_NS, Tgid, Tid, TidNumber, Thread, UserThreadOptions,
+            ProcessImage, ROOT_PID_NS, Tgid, Thread, Tid, TidNumber, UserThreadOptions,
             prepare_user_thread,
         },
     };

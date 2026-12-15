@@ -30,12 +30,35 @@ ${ld_rodata}
     } :text
 ${ld_data}
     /* No ARM32 dynamic relocator exists yet. Never silently discard fixups. */
-    .unsupported_dynamic : {
-        *(.rel.dyn .rela.dyn .dynamic .dynsym .dynstr .hash .gnu.hash)
-        *(.rel.plt .rela.plt .plt .iplt .igot.plt)
-    } :text
-    ASSERT(SIZEOF(.unsupported_dynamic) == 0,
-           "ARM32 bootstrap requires a static image without dynamic relocations")
+    /* Keep distinct ELF section types separate, even when LLD synthesizes empty ones. */
+    .unsupported_rel_dyn : { *(.rel.dyn) } :text
+    ASSERT(SIZEOF(.unsupported_rel_dyn) == 0, "ARM32 static bootstrap rejects .rel.dyn")
+    .unsupported_rela_dyn : { *(.rela.dyn) } :text
+    ASSERT(SIZEOF(.unsupported_rela_dyn) == 0, "ARM32 static bootstrap rejects .rela.dyn")
+    .unsupported_rel_plt : { *(.rel.plt) } :text
+    ASSERT(SIZEOF(.unsupported_rel_plt) == 0, "ARM32 static bootstrap rejects .rel.plt")
+    .unsupported_rela_plt : { *(.rela.plt) } :text
+    ASSERT(SIZEOF(.unsupported_rela_plt) == 0, "ARM32 static bootstrap rejects .rela.plt")
+    .unsupported_rel_iplt : { *(.rel.iplt) } :text
+    ASSERT(SIZEOF(.unsupported_rel_iplt) == 0, "ARM32 static bootstrap rejects .rel.iplt")
+    .unsupported_rela_iplt : { *(.rela.iplt) } :text
+    ASSERT(SIZEOF(.unsupported_rela_iplt) == 0, "ARM32 static bootstrap rejects .rela.iplt")
+    .unsupported_dynamic : { *(.dynamic) } :text
+    ASSERT(SIZEOF(.unsupported_dynamic) == 0, "ARM32 static bootstrap rejects .dynamic")
+    .unsupported_dynsym : { *(.dynsym) } :text
+    ASSERT(SIZEOF(.unsupported_dynsym) == 0, "ARM32 static bootstrap rejects .dynsym")
+    .unsupported_dynstr : { *(.dynstr) } :text
+    ASSERT(SIZEOF(.unsupported_dynstr) == 0, "ARM32 static bootstrap rejects .dynstr")
+    .unsupported_hash : { *(.hash) } :text
+    ASSERT(SIZEOF(.unsupported_hash) == 0, "ARM32 static bootstrap rejects .hash")
+    .unsupported_gnu_hash : { *(.gnu.hash) } :text
+    ASSERT(SIZEOF(.unsupported_gnu_hash) == 0, "ARM32 static bootstrap rejects .gnu.hash")
+    .unsupported_plt : { *(.plt) } :text
+    ASSERT(SIZEOF(.unsupported_plt) == 0, "ARM32 static bootstrap rejects .plt")
+    .unsupported_iplt : { *(.iplt) } :text
+    ASSERT(SIZEOF(.unsupported_iplt) == 0, "ARM32 static bootstrap rejects .iplt")
+    .unsupported_igot_plt : { *(.igot.plt) } :text
+    ASSERT(SIZEOF(.unsupported_igot_plt) == 0, "ARM32 static bootstrap rejects .igot.plt")
 ${ld_bss}
 ${ld_debug}
     ASSERT((VM_LOAD_ADDRESS & 0xfffff) == 0 && VM_LOAD_ADDRESS >= 0xc0000000,

@@ -84,6 +84,10 @@ struct KernelEntry {
 }
 
 impl KernelSymbols {
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn lookup_name(&self, name: &str) -> Option<u64> {
         self.by_name
             .binary_search_by(|entry| entry.name.as_str().cmp(name))

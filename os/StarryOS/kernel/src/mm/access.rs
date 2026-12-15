@@ -874,6 +874,10 @@ pub fn vm_load_string(task: &UserTaskRef, ptr: *const c_char) -> crate::StarryRe
 /// exception with local IRQs disabled. A non-resident or invalid page fails
 /// the read instead of being faulted in, whatever user-memory access scope
 /// the interrupted thread holds (see [`vm_read_user_chunk_nofault`]).
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub fn vm_load_string_nofault(ptr: *const c_char) -> crate::StarryResult<String> {
     let bytes = with_no_fault_user_read(|vm| starry_vm::vm_load_until_nul(vm, ptr.cast::<u8>()))?;
     String::from_utf8(bytes).map_err(|_| crate::StarryError::IllegalBytes)
@@ -891,6 +895,10 @@ pub fn vm_load_string_nofault(ptr: *const c_char) -> crate::StarryResult<String>
 /// successfully at the same granularity as Linux's word-at-a-time
 /// `strncpy_from_user_nofault`. Returns the bytes read, or
 /// [`VmError::AccessDenied`] when the range is not accessible.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 pub(crate) fn vm_read_user_chunk_nofault(
     start: usize,
     max: usize,
@@ -912,6 +920,10 @@ pub(crate) fn vm_read_user_chunk_nofault(
 /// scope, so the architecture exception table reports the failed copy. A
 /// thread without a Starry extension has no scope to outrank, so lookup
 /// failures simply skip the marker.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 fn with_no_fault_user_read<R>(f: impl FnOnce(&mut NoFaultUserReader) -> R) -> R {
     let task = try_current_user_task().ok().flatten();
     let _no_fault = task
@@ -1006,6 +1018,10 @@ unsafe impl VmIo for UserMemoryProvider<'_> {
 /// decline faults on user addresses even when the interrupted thread already
 /// holds a faultable scope; the architecture exception table then reports
 /// them as a failed copy.
+#[cfg_attr(
+    target_arch = "arm",
+    allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+)]
 struct NoFaultUserReader;
 
 // SAFETY: reads validate the user range and recover faults through the

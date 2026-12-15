@@ -164,7 +164,7 @@ pub fn sys_mmap(
     prot: u32,
     flags: u32,
     fd: i32,
-    offset: isize,
+    offset: i64,
 ) -> StarryResult<isize> {
     if length == 0 {
         return Err(StarryError::InvalidInput);

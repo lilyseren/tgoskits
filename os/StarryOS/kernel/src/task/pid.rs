@@ -1579,6 +1579,10 @@ impl PidView {
         snapshot.visible_number(self.observer.id())
     }
 
+    #[cfg_attr(
+        target_arch = "arm",
+        allow(dead_code, reason = "initial ARM32 build omits this optional consumer")
+    )]
     pub fn visible_thread_number(&self, identity: &PidIdentity) -> Option<TidNumber> {
         identity
             .has_role::<Tid>()

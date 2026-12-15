@@ -474,7 +474,7 @@ fn exit_robust_list(
         };
         let next_entry = node.next;
         if entry != pending {
-            handle_futex_death(current, thr, entry, offset, false).unwrap_or_else(|err| {
+            handle_futex_death(current, thr, entry, offset as _, false).unwrap_or_else(|err| {
                 debug!("robust list: failed to clean entry {entry:?}: {err:?}");
             });
         }
@@ -490,7 +490,7 @@ fn exit_robust_list(
 
     // Process the pending entry that was skipped in the loop
     if !pending.is_null() && !core::ptr::eq(pending, end_ptr) {
-        handle_futex_death(current, thr, pending, offset, true).unwrap_or_else(|err| {
+        handle_futex_death(current, thr, pending, offset as _, true).unwrap_or_else(|err| {
             debug!("robust list: failed to clean pending entry {pending:?}: {err:?}");
         });
     }

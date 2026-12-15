@@ -316,8 +316,8 @@ mod conv {
     #[repr(C)]
     #[derive(Clone, Copy, bytemuck::NoUninit)]
     pub struct TimevalOutput {
-        tv_sec: i64,
-        tv_usec: i64,
+        tv_sec: core::ffi::c_long,
+        tv_usec: core::ffi::c_long,
     }
 
     #[repr(C)]
@@ -397,6 +397,12 @@ macro_rules! call_dispatch {
     ($dispatch:ident, $pat:expr) => {{
         use conv::*;
         use linux_raw_sys::net::*;
+        #[cfg(target_arch = "arm")]
+        use linux_raw_sys::net::{
+            SO_RCVTIMEO_OLD as SO_RCVTIMEO,
+            SO_SNDTIMEO_OLD as SO_SNDTIMEO,
+            SO_TIMESTAMP_OLD as SO_TIMESTAMP,
+        };
 
         call_dispatch! {
             $dispatch, $pat,

@@ -76,3 +76,36 @@ remains the existing implementation. Linux ABI references:
 Validation this batch: original ARM Starry build compiles these lower crates and
 fails in the kernel; `cargo xtask clippy --package starry-signal` passes its one
 configured base check. No runtime or physical-device result is implied.
+
+
+## First original Starry ELF32 link
+
+The original Old 3DS ARM32 xtask build now succeeds through final `starryos`
+link. ELF: ARM EABI5 little-endian EXEC, soft-float, no retained relocations.
+Entry VA c0000000, physical head 23f00000, PT_LOAD file size 85f000 and memory
+size 8ae000. This is a build milestone only: no QEMU or 3DS startup proof yet.
+Stripped-debug ELF SHA256: 30544e80587c0d6711ee8f9625990599255860bb9f45ce3066b14ab525a61eed.
+
+Native IPC64 permission UIDs and low/high timestamp words, socket time32
+constants/native longs, 64-bit file-offset handlers, EABI even-register-pair
+wrappers and mmap2 page offsets are now compiled. ARM fstatat64/native rlimit
+are explicitly unsupported pending proper wire conversion. IPC timestamps now
+use wall-clock seconds; ARM msqid reserved words are initialized. The original
+LP64 message-record trailing-reserved-field audit remains separate work.
+Futex hashing mixes in u64 before truncating to a native bucket key. Existing
+optional-consumer helpers remain real implementations with narrow documented
+ARM dead-code lint exceptions; global -D warnings remains enabled.
+
+The static linker script keeps each dynamic ELF section type separate and
+asserts each is empty. Mixing SHT_REL and synthetic .plt in one output section
+caused the first full-link failure; do not discard dynamic fixups to bypass it.
+
+Signal base Clippy passes. The kernel matrix stopped before code checking when
+lwprintf needed an unavailable host gcc; gcc has now been installed. The other
+83 configurations were not run. Avoid treating the whole matrix as passed.
+
+For first QEMU startup, prefer single-core RealView EB with arm11mpcore CPU and
+one direct board GIC rather than the EB MPCore cascaded-interrupt topology.
+Use its own RAM/load configuration and truthful PL390/SP804/PL011 FDT resources;
+never use 3DS physical addresses on that board. The small loader handoff is a
+Linux ARM ABI transport, not a replacement runtime.

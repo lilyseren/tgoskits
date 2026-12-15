@@ -506,6 +506,7 @@ pub fn handle_syscall(
         Sysno::lseek => sys_lseek(uctx.arg0() as _, uctx.arg1() as _, uctx.arg2() as _),
         Sysno::truncate => sys_truncate(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::ftruncate => sys_ftruncate(uctx.arg0() as _, uctx.arg1() as _),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::fallocate => sys_fallocate(
             uctx.arg0() as _,
             uctx.arg1() as _,
@@ -514,18 +515,21 @@ pub fn handle_syscall(
         ),
         Sysno::fsync => sys_fsync(uctx.arg0() as _),
         Sysno::fdatasync => sys_fdatasync(uctx.arg0() as _),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::sync_file_range => sys_sync_file_range(
             uctx.arg0() as _,
             uctx.arg1() as _,
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::fadvise64 => sys_fadvise64(
             uctx.arg0() as _,
             uctx.arg1() as _,
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::pread64 => sys_pread64(
             current,
             uctx.arg0() as _,
@@ -533,6 +537,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::pwrite64 => sys_pwrite64(
             current,
             uctx.arg0() as _,
@@ -852,7 +857,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
-        #[cfg(not(any(target_arch = "x86_64", target_arch = "riscv64")))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "riscv64", target_arch = "arm")))]
         Sysno::fstatat => sys_fstatat(
             current,
             uctx.arg0() as _,
@@ -896,8 +901,59 @@ pub fn handle_syscall(
         ),
         Sysno::open_by_handle_at => Err(StarryError::OperationNotSupported),
 
+        #[cfg(target_arch = "arm")]
+        Sysno::pread64 => sys_pread64(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2(),
+            arm_eabi_i64(uctx.arg4(), uctx.arg5()),
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::pwrite64 => sys_pwrite64(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2(),
+            arm_eabi_i64(uctx.arg4(), uctx.arg5()),
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::fallocate => sys_fallocate(
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            arm_eabi_i64(uctx.arg2(), uctx.arg3()),
+            arm_eabi_i64(uctx.arg4(), uctx.arg5()),
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::arm_sync_file_range => sys_sync_file_range(
+            uctx.arg0() as _,
+            arm_eabi_i64(uctx.arg2(), uctx.arg3()),
+            arm_eabi_i64(uctx.arg4(), uctx.arg5()),
+            uctx.arg1() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::arm_fadvise64_64 => sys_fadvise64(
+            uctx.arg0() as _,
+            arm_eabi_i64(uctx.arg2(), uctx.arg3()),
+            arm_eabi_i64(uctx.arg4(), uctx.arg5()),
+            uctx.arg1() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::mmap2 => sys_mmap(
+            current,
+            uctx.arg0(),
+            uctx.arg1(),
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+            uctx.arg4() as _,
+            (uctx.arg5() as i64) << 12,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::fstatat64 | Sysno::ugetrlimit | Sysno::setrlimit => Err(StarryError::Unsupported),
+
         // mm
         Sysno::brk => sys_brk(current, uctx.arg0() as _),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::mmap => sys_mmap(
             current,
             uctx.arg0(),
@@ -1042,6 +1098,7 @@ pub fn handle_syscall(
         // 64-bit arch, layout-identical to `rlimit64`, so route through prlimit64
         // with pid=0 (== current process). Go's syscall package invokes the legacy
         // getrlimit directly (consul on riscv64 aborts with ENOSYS otherwise).
+        #[cfg(not(target_arch = "arm"))]
         Sysno::getrlimit => sys_prlimit64(
             current,
             0,
@@ -1049,6 +1106,7 @@ pub fn handle_syscall(
             core::ptr::null(),
             uctx.arg1() as _,
         ),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::setrlimit => sys_prlimit64(
             current,
             0,
@@ -1525,7 +1583,9 @@ pub fn handle_syscall(
         Sysno::fspick => Err(StarryError::Unsupported),
 
         // Neither operation is implemented; do not publish a placeholder fd.
-        Sysno::userfaultfd | Sysno::memfd_secret => Err(StarryError::Unsupported),
+        Sysno::userfaultfd => Err(StarryError::Unsupported),
+        #[cfg(not(target_arch = "arm"))]
+        Sysno::memfd_secret => Err(StarryError::Unsupported),
 
         #[cfg(starry_instrumentation)]
         Sysno::bpf => {
@@ -1648,4 +1708,10 @@ mod tests {
     fn syscall_signal_restart_rules_hold() {
         assert!(super::syscall_signal_restart_rules_hold_for_test());
     }
+}
+
+/// Reassembles one aligned pair in the supported little-endian ARM EABI.
+#[cfg(target_arch = "arm")]
+fn arm_eabi_i64(low: usize, high: usize) -> i64 {
+    ((low as u32 as u64) | ((high as u32 as u64) << 32)) as i64
 }

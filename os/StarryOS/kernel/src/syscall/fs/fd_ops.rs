@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Convert open flags to [`OpenOptions`].
-fn flags_to_options(flags: c_int, mode: __kernel_mode_t, (uid, gid): (u32, u32)) -> OpenOptions {
+fn flags_to_options(flags: c_int, mode: u32, (uid, gid): (u32, u32)) -> OpenOptions {
     let flags = flags as u32;
     let mut options = OpenOptions::new();
     options.mode(mode).user(uid, gid);
@@ -290,7 +290,7 @@ pub fn sys_openat(
     dirfd: c_int,
     path: *const c_char,
     flags: i32,
-    mode: __kernel_mode_t,
+    mode: u32,
 ) -> StarryResult<isize> {
     // call tp:trace_sys_enter_openat
     trace_sys_enter_openat(dirfd, path as _, flags as _, mode);
@@ -419,7 +419,7 @@ pub fn sys_openat2(
         .flags
         .try_into()
         .map_err(|_| StarryError::InvalidInput)?;
-    let mode: __kernel_mode_t = how_value
+    let mode: u32 = how_value
         .mode
         .try_into()
         .map_err(|_| StarryError::InvalidInput)?;
@@ -491,7 +491,7 @@ pub fn sys_open(
     current: &crate::task::UserTaskRef,
     path: *const c_char,
     flags: i32,
-    mode: __kernel_mode_t,
+    mode: u32,
 ) -> crate::StarryResult<isize> {
     sys_openat(current, AT_FDCWD as _, path, flags, mode)
 }
@@ -500,7 +500,7 @@ pub fn sys_open(
 pub fn sys_creat(
     current: &crate::task::UserTaskRef,
     path: *const c_char,
-    mode: __kernel_mode_t,
+    mode: u32,
 ) -> crate::StarryResult<isize> {
     sys_openat(
         current,
