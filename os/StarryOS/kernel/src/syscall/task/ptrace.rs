@@ -12,7 +12,9 @@ use core::slice;
 use ax_memory_addr::PAGE_SIZE_4K;
 use ax_memory_addr::{MemoryAddr, VirtAddr};
 use ax_runtime::hal::paging::MappingFlags;
-use starry_signal::{SignalInfo, Signo};
+#[cfg(not(target_arch = "arm"))]
+use starry_signal::SignalInfo;
+use starry_signal::Signo;
 
 #[cfg(any(
     target_arch = "riscv64",
@@ -370,6 +372,10 @@ fn ptrace_kill(current: &UserTaskRef, pid: PtraceTarget) -> StarryResult<isize> 
 }
 
 fn ptrace_singlestep(current: &UserTaskRef, pid: PtraceTarget, data: usize) -> StarryResult<isize> {
+    if cfg!(target_arch = "arm") {
+        return Err(StarryError::Unsupported);
+    }
+
     let signo = ptrace_resume_signo(data)?;
     let (tracee, tid) = ptrace_stopped_tracee_with_tid(current, pid)?;
     tracee.set_ptrace_singlestep_for(tid, true);

@@ -1,6 +1,7 @@
 mod fs;
 mod io_mpx;
 mod ipc;
+#[cfg(starry_modules)]
 mod kmod;
 mod mm;
 mod net;
@@ -1505,6 +1506,13 @@ pub fn handle_syscall(
             uctx.arg4() as _,
         ),
 
+        #[cfg(not(starry_instrumentation))]
+        Sysno::bpf | Sysno::perf_event_open => Err(StarryError::Unsupported),
+        #[cfg(not(starry_modules))]
+        Sysno::init_module | Sysno::finit_module | Sysno::delete_module => {
+            Err(StarryError::Unsupported)
+        }
+
         // signal file descriptors
         Sysno::signalfd4 => sys_signalfd4(
             current,
@@ -1519,9 +1527,11 @@ pub fn handle_syscall(
         // Neither operation is implemented; do not publish a placeholder fd.
         Sysno::userfaultfd | Sysno::memfd_secret => Err(StarryError::Unsupported),
 
+        #[cfg(starry_instrumentation)]
         Sysno::bpf => {
             crate::ebpf::sys_bpf(current, uctx.arg0() as _, uctx.arg1(), uctx.arg2() as _)
         }
+        #[cfg(starry_instrumentation)]
         Sysno::perf_event_open => crate::perf::sys_perf_event_open(
             current,
             uctx.arg0(),
@@ -1530,18 +1540,21 @@ pub fn handle_syscall(
             uctx.arg3() as _,
             uctx.arg4() as _,
         ),
+        #[cfg(starry_modules)]
         Sysno::init_module => kmod::sys_init_module(
             current,
             uctx.arg0() as _,
             uctx.arg1() as _,
             uctx.arg2() as _,
         ),
+        #[cfg(starry_modules)]
         Sysno::finit_module => kmod::sys_finit_module(
             current,
             uctx.arg0() as _,
             uctx.arg1() as _,
             uctx.arg2() as _,
         ),
+        #[cfg(starry_modules)]
         Sysno::delete_module => {
             kmod::sys_delete_module(current, uctx.arg0() as _, uctx.arg1() as _)
         }

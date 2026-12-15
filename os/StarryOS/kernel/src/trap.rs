@@ -1,10 +1,26 @@
 fn default_breakpoint_handler(tf: &mut ax_runtime::hal::cpu::context::KernelTrapFrame<'_>) -> bool {
-    crate::kprobe::handle_breakpoint(tf)
+    #[cfg(starry_instrumentation)]
+    {
+        crate::kprobe::handle_breakpoint(tf)
+    }
+    #[cfg(not(starry_instrumentation))]
+    {
+        let _ = tf;
+        false
+    }
 }
 
 #[cfg(target_arch = "x86_64")]
 fn default_debug_handler(tf: &mut ax_runtime::hal::cpu::context::KernelTrapFrame<'_>) -> bool {
-    crate::kprobe::handle_debug(tf)
+    #[cfg(starry_instrumentation)]
+    {
+        crate::kprobe::handle_debug(tf)
+    }
+    #[cfg(not(starry_instrumentation))]
+    {
+        let _ = tf;
+        false
+    }
 }
 
 pub(crate) fn init_handlers() {

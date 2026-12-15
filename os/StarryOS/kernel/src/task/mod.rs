@@ -40,8 +40,10 @@ mod user_wait;
 use alloc::sync::Arc;
 use core::any::Any;
 
+#[cfg(not(target_arch = "arm"))]
+pub use process_ptrace::PtraceStopFpData;
+pub use process_ptrace::SyscallTraceState;
 pub(crate) use process_ptrace::{PtraceAttachMode, PtraceWaitAction, PtraceWaitStop};
-pub use process_ptrace::{PtraceStopFpData, SyscallTraceState};
 use starry_signal::{
     Signo,
     api::{ProcessSignalManager, SignalActions},
@@ -92,8 +94,10 @@ pub struct ProcessData {
     /// Address-space publication and release state.
     memory: ProcessMemoryState,
     /// Per-process uprobe manager.
+    #[cfg(starry_instrumentation)]
     pub uprobe_manager: crate::kprobe::KprobeManager,
     /// Per-process uprobe point list.
+    #[cfg(starry_instrumentation)]
     pub uprobe_point_list: Mutex<crate::kprobe::KprobePointList>,
     /// Immutable namespace snapshot published under a short IRQ-safe lock.
     pub(crate) nsproxy: RawSpinLock<Arc<NsProxy>>,
@@ -209,7 +213,9 @@ impl ProcessData {
             image: ProcessImageState::new(image),
             memory: ProcessMemoryState::new(aspace, shared_memory),
             wait,
+            #[cfg(starry_instrumentation)]
             uprobe_manager: crate::kprobe::KprobeManager::new(),
+            #[cfg(starry_instrumentation)]
             uprobe_point_list: Mutex::new(crate::kprobe::KprobePointList::new()),
             policy: ProcessPolicyState::new(),
             accounting: ProcessAccountingState::new(),
@@ -428,7 +434,8 @@ pub(crate) mod process_group_probe {
         ARMED.store(true, Ordering::Release);
         ProbeWindow {
             acquisitions: ACQUISITIONS.load(Ordering::Acquire),
-            acquisitions_with_irqs_disabled: ACQUISITIONS_WITH_IRQS_DISABLED.load(Ordering::Acquire),
+            acquisitions_with_irqs_disabled: ACQUISITIONS_WITH_IRQS_DISABLED
+                .load(Ordering::Acquire),
         }
     }
 

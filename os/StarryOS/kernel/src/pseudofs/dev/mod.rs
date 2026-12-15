@@ -2,16 +2,20 @@
 
 #[cfg(feature = "audio")]
 mod audio;
+#[cfg(starry_drm)]
+pub(crate) mod card0;
+#[cfg(feature = "rknpu")]
+pub(crate) mod card1;
 #[cfg(feature = "ivshmem")]
 mod ivshmem;
 #[cfg(feature = "ivshmem")]
 mod ivshmem_session;
-pub(crate) mod card0;
-#[cfg(feature = "rknpu")]
-pub(crate) mod card1;
 // The coherent dma-heap is shared by GPUs and other DMA devices.
+#[cfg(starry_drm)]
 mod dmaheap;
+#[cfg(starry_drm)]
 mod drm;
+#[cfg(starry_drm)]
 mod drm_kapi;
 pub mod event;
 mod fb;
@@ -173,6 +177,7 @@ fn registered_block_nodes() -> VfsResult<Vec<BlockNode>> {
     Ok(nodes)
 }
 
+#[cfg(starry_drm)]
 pub(crate) fn init_drm_kapi() {
     drm_kapi::init();
     if let Err(error) = ax_drm::init() {
@@ -752,6 +757,7 @@ fn builder(
     // /dev/dma_heap — the real contiguous, DMA-coherent allocator that the
     // accelerators and GPUs share buffers from. Every heap name maps to the
     // same allocator. GPU PRIME import also accepts these direct-domain pages.
+    #[cfg(starry_drm)]
     if ax_gpu::has_gpu() || cfg!(any(feature = "jpeg", feature = "rknpu", feature = "rga")) {
         let mut dma_heap_dir = DirSchema::new();
         for name in dmaheap::HEAP_NAMES {
@@ -792,7 +798,9 @@ fn builder(
         root.add("bus", SimpleDir::new_maker(fs.clone(), Arc::new(bus_dir)));
     }
 
+    #[cfg(starry_drm)]
     let mut dri_dir = DirSchema::new();
+    #[cfg(starry_drm)]
     if let Some(drm) = ax_drm::device() {
         let dri_card0 = Arc::new(card0::Card0::new(drm.clone()));
         if let Some(index) = drm.primary_minor_index() {
@@ -868,6 +876,7 @@ fn builder(
             .into_ops(),
         );
     }
+    #[cfg(starry_drm)]
     root.add("dri", SimpleDir::new_maker(fs.clone(), Arc::new(dri_dir)));
 
     // Input devices

@@ -32,14 +32,18 @@ mod cgroup;
 mod config;
 mod cpu_capabilities;
 mod device;
+#[cfg(starry_instrumentation)]
 mod ebpf;
 mod error;
 mod file;
 mod ipc;
+#[cfg(starry_modules)]
 mod kmod;
+#[cfg(starry_instrumentation)]
 pub mod kprobe;
 mod mm;
 mod namespace;
+#[cfg(starry_instrumentation)]
 mod perf;
 mod pseudofs;
 mod rdrive_osal;
@@ -50,6 +54,7 @@ mod task;
 mod time;
 mod tracepoint;
 mod trap;
+#[cfg(starry_instrumentation)]
 mod uprobe;
 
 #[cfg(all(test, axtest))]
@@ -81,3 +86,14 @@ pub use mm::{
     WritebackLease, allocate_vma_id, request_repair_retry, take_repair_candidates,
 };
 pub use syscalls::Errno;
+
+#[cfg(all(
+    target_arch = "arm",
+    any(
+        feature = "jpeg",
+        feature = "rknpu",
+        feature = "rga",
+        feature = "sg2002"
+    )
+))]
+compile_error!("ARM32 does not yet support the DRM/DMA-BUF accelerator ABI");

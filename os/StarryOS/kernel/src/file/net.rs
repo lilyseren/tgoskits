@@ -504,7 +504,7 @@ pub(super) fn device_ioctl(
             // (ENODEV, then EFAULT, then EOPNOTSUPP) and parity with the sibling SIOC*IF* arms.
             SIOCETHTOOL => {
                 read_ifreq_interface(current, arg)?;
-                let data_ptr = usize::from_ne_bytes(read_user_bytes::<8>(
+                let data_ptr = usize::from_ne_bytes(read_user_bytes::<{ size_of::<usize>() }>(
                     current,
                     (arg + IFREQ_DATA_OFFSET) as *const u8,
                 )?);

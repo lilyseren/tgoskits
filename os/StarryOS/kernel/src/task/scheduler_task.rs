@@ -369,11 +369,13 @@ impl UserTaskIrqView {
     }
 
     /// Pushes one return-probe instance without allocation or recursive spin.
+    #[cfg(starry_instrumentation)]
     pub(crate) fn push_kretprobe(&self, instance: kprobe::retprobe::RetprobeInstance) {
         self.extension().thread.push_kretprobe(instance);
     }
 
     /// Pops one return-probe instance without allocation or recursive spin.
+    #[cfg(starry_instrumentation)]
     pub(crate) fn pop_kretprobe(&self) -> kprobe::retprobe::RetprobeInstance {
         self.extension().thread.pop_kretprobe()
     }

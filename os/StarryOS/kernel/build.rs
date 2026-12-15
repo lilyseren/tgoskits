@@ -26,6 +26,14 @@ fn main() {
     let out_dir = std::env::var("OUT_DIR").unwrap();
     let arch =
         std::env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH must be set by Cargo");
+    // Keep unsupported optional backends out of ARM32's dependency graph.
+    // Existing targets retain their original instrumentation/module behavior.
+    for capability in ["starry_instrumentation", "starry_modules", "starry_drm"] {
+        println!("cargo::rustc-check-cfg=cfg({capability})");
+        if arch != "arm" {
+            println!("cargo::rustc-cfg={capability}");
+        }
+    }
     std::fs::write(
         std::path::Path::new(&out_dir).join("build_info.rs"),
         format!("pub const ARCH: &str = {arch:?};"),

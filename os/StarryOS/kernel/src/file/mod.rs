@@ -1,4 +1,5 @@
 // Shared contiguous dma-buf primitive for GPUs and other DMA devices.
+#[cfg(starry_drm)]
 pub mod dmabuf;
 pub mod epoll;
 #[cfg(test)]

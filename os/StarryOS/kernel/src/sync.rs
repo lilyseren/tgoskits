@@ -10,8 +10,7 @@ use alloc::vec::Vec;
 
 pub(crate) use ax_runtime::task::sync::{
     InterruptibleMutexExt, LockdepMutexExt, Mutex, MutexGuard, PreemptGuard, PreemptIrqSaveGuard,
-    RawSpinLock, RawSpinLockGuard, RawSpinLockIrqSaveBackend, RawSpinLockIrqSaveGuard,
-    RawSpinRwLock,
+    RawSpinLock, RawSpinLockGuard, RawSpinLockIrqSaveGuard, RawSpinRwLock,
 };
 
 /// Ensures that an IRQ-protected vector can accept `additional` elements
@@ -87,3 +86,6 @@ pub(crate) fn try_push_irq_vec<T>(queue: &RawSpinLock<Vec<T>>, value: T) -> Resu
         return Ok(());
     }
 }
+
+#[cfg(starry_drm)]
+pub(crate) use ax_runtime::task::sync::RawSpinLockIrqSaveBackend;

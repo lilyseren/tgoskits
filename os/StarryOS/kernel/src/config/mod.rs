@@ -17,6 +17,9 @@ cfg_if::cfg_if! {
         #[rustfmt::skip]
         mod aarch64;
         pub use aarch64::*;
+    } else if #[cfg(target_arch = "arm")] {
+        mod arm;
+        pub use arm::*;
     } else {
         compile_error!("Unsupported architecture");
     }

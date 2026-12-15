@@ -12,8 +12,8 @@ use syscalls::Sysno;
 #[cfg(target_arch = "loongarch64")]
 use super::unaligned::{UnalignedEmulationResult, emulate_user_unaligned};
 use super::{
-    FutexContext, SignalCheckOutcome, SyscallRestartInfo, SyscallTraceState, Thread, TidNumber, check_signals,
-    check_signals_with_outcome, current_user_task, ptrace_stop_current,
+    FutexContext, SignalCheckOutcome, SyscallRestartInfo, SyscallTraceState, Thread, TidNumber,
+    check_signals, check_signals_with_outcome, current_user_task, ptrace_stop_current,
     ptrace_syscall_stop_current, raise_signal_fatal, wait_existing_ptrace_stop_current,
 };
 use crate::{
@@ -102,6 +102,7 @@ pub fn new_user_task(
             while check_signals(&curr, &mut uctx, None, None) {}
         }
         while !thr.pending_exit() {
+            #[cfg(not(target_arch = "arm"))]
             if thr.proc_data.has_ptrace_singlestep_work() {
                 let tid = thr.tid();
                 let is_ptraced =
@@ -202,6 +203,7 @@ pub fn new_user_task(
                     }
                 }
                 ReturnReason::PageFault(addr, flags) => {
+                    #[cfg(starry_instrumentation)]
                     crate::perf::sw::on_page_fault(thr, true);
                     handle_user_page_fault(thr, addr, flags, &uctx);
                 }
@@ -316,6 +318,7 @@ fn handle_user_exception(
     // out-of-line PC + single-step, or restores PC after the
     // step) and we resume directly. If not, fall through.
     match kind {
+        #[cfg(starry_instrumentation)]
         ExceptionKind::Breakpoint
             if crate::uprobe::break_uprobe_handler(current, uctx).is_some() =>
         {

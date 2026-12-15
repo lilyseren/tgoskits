@@ -303,6 +303,7 @@ fn bus_directory(fs: Arc<SimpleFs>) -> DirMaker {
         "platform",
         SimpleDir::new_maker(fs.clone(), Arc::new(DirSchema::new())),
     );
+    #[cfg(starry_instrumentation)]
     bus.add("event_source", event_source_directory(fs.clone()));
     if let Some(usb) = super::usbfs::sysfs_directory(fs.clone()) {
         bus.add("usb", usb);
@@ -314,6 +315,7 @@ fn bus_directory(fs: Arc<SimpleFs>) -> DirMaker {
 // dynamic perf_event_type for each event source (kprobe / uprobe / tracepoint).
 // Values match `kbpf_basic::perf::PerfTypeId` so the user-supplied number
 // dispatches cleanly in `perf_event_open`.
+#[cfg(starry_instrumentation)]
 const PERF_EVENT_SOURCES: &[(&str, u32)] = &[
     ("software", 1),   // PERF_TYPE_SOFTWARE
     ("kprobe", 6),     // PerfTypeId::PERF_TYPE_KPROBE
@@ -327,10 +329,13 @@ const PERF_EVENT_SOURCES: &[(&str, u32)] = &[
 /// as `armv8_pmuv3_0/cpu_cycles/` against `<this>/events/` + `<this>/format/`.
 /// Only meaningful on aarch64 (ARM PMUv3).
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 const ARMV8_PMUV3_DEVICE: &str = "armv8_pmuv3_0";
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 const ARMV8_CORTEX_A55_DEVICE: &str = "armv8_cortex_a55";
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 const ARMV8_CORTEX_A76_DEVICE: &str = "armv8_cortex_a76";
 
 /// Named ARM PMUv3 event aliases exposed under
@@ -340,6 +345,7 @@ const ARMV8_CORTEX_A76_DEVICE: &str = "armv8_cortex_a76";
 /// PMUv3 event numbers (ARM ARM, `PMU events`). `cpu_cycles` (ARM event `0x11`)
 /// is the primary/default event.
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 const ARMV8_PMUV3_EVENTS: &[(&str, u16)] = &[
     ("cpu_cycles", 0x11),
     ("instructions", 0x08),
@@ -356,6 +362,7 @@ const ARMV8_PMUV3_EVENTS: &[(&str, u16)] = &[
     ("inst_retired", 0x08),
 ];
 
+#[cfg(starry_instrumentation)]
 fn event_source_directory(fs: Arc<SimpleFs>) -> DirMaker {
     let mut entries = DirSchema::new();
     entries.add(
@@ -368,10 +375,12 @@ fn event_source_directory(fs: Arc<SimpleFs>) -> DirMaker {
     SimpleDir::new_maker(fs, Arc::new(entries))
 }
 
+#[cfg(starry_instrumentation)]
 struct EventSourceDevicesDir {
     fs: Arc<SimpleFs>,
 }
 
+#[cfg(starry_instrumentation)]
 impl SimpleDirOps for EventSourceDevicesDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         let devices: Vec<Cow<'a, str>> = PERF_EVENT_SOURCES
@@ -424,6 +433,7 @@ impl SimpleDirOps for EventSourceDevicesDir {
 /// event number lives in `config`, and an `events/` directory of named event
 /// aliases. aarch64-only.
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 struct HwPmuDeviceDir {
     fs: Arc<SimpleFs>,
     ty: u32,
@@ -431,6 +441,7 @@ struct HwPmuDeviceDir {
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 impl SimpleDirOps for HwPmuDeviceDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         Box::new(
@@ -478,11 +489,13 @@ impl SimpleDirOps for HwPmuDeviceDir {
 /// `0..=15` of `config`, exactly where [`crate::perf::hw::perf_event_open_hw`]
 /// reads it (`config & 0xFFFF`).
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 struct HwPmuFormatDir {
     fs: Arc<SimpleFs>,
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 impl SimpleDirOps for HwPmuFormatDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         Box::new(["event"].into_iter().map(Cow::Borrowed))
@@ -502,12 +515,14 @@ impl SimpleDirOps for HwPmuFormatDir {
 /// into the `config` bits declared by `format/event` to build the
 /// `perf_event_attr`. See [`ARMV8_PMUV3_EVENTS`].
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 struct HwPmuEventsDir {
     fs: Arc<SimpleFs>,
     cluster: Option<crate::perf::event_map::ClusterId>,
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 impl SimpleDirOps for HwPmuEventsDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         Box::new(
@@ -526,6 +541,7 @@ impl SimpleDirOps for HwPmuEventsDir {
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 fn hw_pmu_source(name: &str) -> Option<(u32, Option<crate::perf::event_map::ClusterId>)> {
     use crate::perf::{
         event_map::ClusterId,
@@ -545,6 +561,7 @@ fn hw_pmu_source(name: &str) -> Option<(u32, Option<crate::perf::event_map::Clus
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg(starry_instrumentation)]
 fn hw_pmu_alias(cluster: Option<crate::perf::event_map::ClusterId>, name: &str) -> Option<u16> {
     let declared = ARMV8_PMUV3_EVENTS
         .iter()
@@ -558,11 +575,13 @@ fn hw_pmu_alias(cluster: Option<crate::perf::event_map::ClusterId>, name: &str) 
     crate::perf::percpu::event_supported_on(cluster, event).then_some(event)
 }
 
+#[cfg(starry_instrumentation)]
 struct EventSourceDeviceDir {
     fs: Arc<SimpleFs>,
     ty: u32,
 }
 
+#[cfg(starry_instrumentation)]
 impl EventSourceDeviceDir {
     /// kprobe (6) / uprobe (7) PMUs support a return-probe variant selected via
     /// the `retprobe` config bit; tracepoint (2) does not.
@@ -571,6 +590,7 @@ impl EventSourceDeviceDir {
     }
 }
 
+#[cfg(starry_instrumentation)]
 impl SimpleDirOps for EventSourceDeviceDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         if self.supports_retprobe() {
@@ -599,6 +619,7 @@ impl SimpleDirOps for EventSourceDeviceDir {
     }
 }
 
+#[cfg(starry_instrumentation)]
 fn event_source_probe_format(fs: Arc<SimpleFs>) -> DirMaker {
     let mut entries = DirSchema::new();
     // The return-probe flag occupies bit zero of the perf config word.
@@ -732,20 +753,23 @@ fn cpu_directory(fs: Arc<SimpleFs>, cpu: usize) -> DirMaker {
             })
         }),
     );
-    let mut identification = DirSchema::new();
-    identification.add(
-        "midr_el1",
-        SimpleFile::new_regular(fs.clone(), move || {
-            let midr = crate::perf::cpu_midr(cpu);
-            Ok(format!("{midr:016x}\n"))
-        }),
-    );
-    let mut regs = DirSchema::new();
-    regs.add(
-        "identification",
-        SimpleDir::new_maker(fs.clone(), Arc::new(identification)),
-    );
-    entries.add("regs", SimpleDir::new_maker(fs.clone(), Arc::new(regs)));
+    #[cfg(starry_instrumentation)]
+    {
+        let mut identification = DirSchema::new();
+        identification.add(
+            "midr_el1",
+            SimpleFile::new_regular(fs.clone(), move || {
+                let midr = crate::perf::cpu_midr(cpu);
+                Ok(format!("{midr:016x}\n"))
+            }),
+        );
+        let mut regs = DirSchema::new();
+        regs.add(
+            "identification",
+            SimpleDir::new_maker(fs.clone(), Arc::new(identification)),
+        );
+        entries.add("regs", SimpleDir::new_maker(fs.clone(), Arc::new(regs)));
+    }
     SimpleDir::new_maker(fs, Arc::new(entries))
 }
 
