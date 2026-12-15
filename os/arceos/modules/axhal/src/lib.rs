@@ -153,6 +153,11 @@ fn init_cpu_traps() {
             // with IRQs masked and the runtime CPU anchor already installed.
             unsafe { ax_cpu::boot::El1::init_trap() };
         }
+        target_arch = "arm" => {
+            // SAFETY: someboot hands off in SVC with IRQ/FIQ masked, caches
+            // disabled, a live stack and the privileged low vector alias retained.
+            unsafe { ax_cpu::boot::init_trap() };
+        }
         _ => {
             ax_cpu::boot::init_trap();
         }

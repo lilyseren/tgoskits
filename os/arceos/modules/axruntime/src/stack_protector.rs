@@ -1,6 +1,7 @@
 //! Runtime support for compiler-inserted stack protector checks.
 
-const STACK_CHK_GUARD: usize = 0x57AC_CE11_5A7A_CE11usize;
+// The compiler reads one native word; retain the low word on 32-bit targets.
+const STACK_CHK_GUARD: usize = 0x57AC_CE11_5A7A_CE11u64 as usize;
 
 #[unsafe(no_mangle)]
 #[used]

@@ -124,9 +124,9 @@ impl IrqIf for IrqIfImpl {
     }
 
     fn resolve_percpu(hwirq: ax_plat::irq::HwIrq) -> Result<IrqId, IrqError> {
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
         {
-            let parent = somehal::irq::aarch64_gic_irq_id_checked(hwirq)?;
+            let parent = somehal::irq::arm_gic_irq_id_checked(hwirq)?;
             Ok(somehal::irq::resolve_irq_route(parent))
         }
         #[cfg(any(target_arch = "loongarch64", target_arch = "x86_64"))]

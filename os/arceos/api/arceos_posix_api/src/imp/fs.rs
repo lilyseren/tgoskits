@@ -420,8 +420,8 @@ fn file_time_from_timespec(
     now: Duration,
 ) -> PosixResult<Option<Duration>> {
     match timespec.tv_nsec {
-        UTIME_NOW => Ok(Some(now)),
-        UTIME_OMIT => Ok(None),
+        value if value == UTIME_NOW as _ => Ok(Some(now)),
+        value if value == UTIME_OMIT as _ => Ok(None),
         nanoseconds
             if (0..=u32::MAX as i64).contains(&timespec.tv_sec)
                 && (0..1_000_000_000).contains(&nanoseconds) =>

@@ -139,10 +139,24 @@ impl AddrSpace {
 
     /// Creates a new empty address space.
     pub(crate) fn new_empty(base: VirtAddr, size: usize) -> MmResult<Self> {
+        #[cfg(target_arch = "arm")]
+        if base.as_usize() < PAGE_SIZE_4K && size != 0 {
+            return Err(MmError::InvalidInput(
+                "address space overlaps privileged ARM vectors",
+            ));
+        }
+        let pt = PageTable::new(PagingAllocator).map_err(|_| MmError::NoMemory)?;
+        #[cfg(target_arch = "arm")]
+        let mut pt = pt;
+        #[cfg(target_arch = "arm")]
+        ax_hal::paging::retain_cpu_vectors(&mut pt).map_err(|error| match error {
+            ax_hal::paging::PagingError::NoMemory => MmError::NoMemory,
+            _ => MmError::BadState("failed to retain ARM runtime vectors"),
+        })?;
         Ok(Self {
             va_range: VirtAddrRange::from_start_size(base, size),
             areas: MemorySet::new(),
-            pt: PageTable::new(PagingAllocator).map_err(|_| MmError::NoMemory)?,
+            pt,
             tlb_quarantine: TlbQuarantine::new(),
         })
     }

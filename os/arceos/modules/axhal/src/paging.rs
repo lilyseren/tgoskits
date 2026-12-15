@@ -151,3 +151,33 @@ pub type HugeSplitApplyError =
     page_table_generic::HugeSplitApplyError<ArchPagingMeta, PagingAllocator>;
 /// Receipt for a child table installed by consuming a [`HugeSplitDeposit`].
 pub type InstalledHugeSplit = page_table_generic::InstalledHugeSplit<ArchPagingMeta>;
+
+/// Retains ARM11's privileged low-vector alias in a fresh, independently owned root.
+/// The active root is owned by the boot handoff or the pinned running task.
+#[cfg(target_arch = "arm")]
+pub fn retain_cpu_vectors(table: &mut PageTable) -> PagingResult {
+    // SAFETY: address-space construction runs while the boot or current-task
+    // root remains installed and its table frames remain accessible. This view
+    // reads only the immutable runtime vector mappings and never owns frames.
+    let active = unsafe {
+        PageTableRef::from_paddr(crate::KernelMmu::read_kernel_page_table(), PagingAllocator)
+    };
+    let zero = VirtAddr::from_usize(0);
+    let (physical, flags, _) = active.query(zero)?;
+    let (runtime, ..) = active.query(ax_cpu::boot::vector_base())?;
+    if physical != runtime
+        || flags.contains(MappingFlags::USER)
+        || !flags.contains(MappingFlags::READ | MappingFlags::EXECUTE)
+    {
+        return Err(PagingError::invalid_range(
+            "active ARM low vectors are not the privileged runtime page",
+        ));
+    }
+    // Own a separate L2 so low user mappings never mutate a shared vector table.
+    table.map_page(
+        zero,
+        physical,
+        PAGE_SIZE_4K,
+        MappingFlags::READ | MappingFlags::EXECUTE,
+    )
+}

@@ -610,6 +610,11 @@ pub fn aarch64_gic_irq_id_checked(hwirq: HwIrq) -> Result<IrqId, IrqError> {
     crate::arch::gic_irq_id_checked(hwirq)
 }
 
+#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
+pub fn arm_gic_irq_id_checked(hwirq: HwIrq) -> Result<IrqId, IrqError> {
+    crate::arch::gic_irq_id_checked(hwirq)
+}
+
 pub fn begin_irq(raw: usize) -> Option<ActiveIrq> {
     Plat::begin_irq(raw).map(|inner| ActiveIrq { inner })
 }

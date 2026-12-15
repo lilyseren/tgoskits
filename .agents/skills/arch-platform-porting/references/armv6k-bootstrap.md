@@ -37,3 +37,42 @@ ARM32 异常实现使用 SRS/RFE、80 字节整数 TrapFrame 和每任务 SVC �
 2026-12-15：someboot 原版编译已越过 ARM32 后端。设备通过原 FDT 总线翻译取得，MMIO 访问前按页转为 Device，静态拆分池不能交给运行时回收。原 Ram 连续分配用于 16 KiB 根。SP804 仅供具有此设备的平台，3DS 时钟、GIC 父域/级联和用户根低向量复制仍需完成；详见启动设计。当前剩余编译阻塞含 drm-kapi 的 32 位 ABI 假设。
 
 依赖字宽与 somehal ARM32 MMIO GIC 接入见 [原生字宽接入](../../../../docs/arm32-native-words.md)。somehal 12 项编译检查与 DRM 4 项检查不能替代运行证据；kprobe/ELF32 模块仍是原内核编译缺口。
+
+
+## Runtime vector retention and Starry compilation boundary (2026-12-15)
+
+The original Starry build now compiles through `ax-runtime`, `ax-api`,
+`ax-posix-api`, and `starry-signal` and reaches `starry-kernel`. It still fails
+there: the latest diagnostic has 80 errors, concentrated in ARM syscall names,
+legacy/native user structures, IPC permission/time records and socket time ABI.
+There is no final Starry ELF, runtime boot proof or original Starry FIRM yet.
+
+Every new ARM address-space root now owns a separate low-vector L2 mapping.
+The HAL checks the installed VA-zero alias against the actual runtime-vector
+symbol and its privileged RX permissions, then maps that single page in the
+fresh root. Do not share the whole low L2 with user mappings. User allocations
+must exclude the vector page; the ARM Starry VA configuration starts at 64 KiB.
+This mechanism is CPU/platform integration, not a scheduler replacement.
+
+ARM runtime trap setup uses the unsafe boot contract explicitly. The shared
+stack guard keeps the original low word on 32-bit targets; POSIX time output
+uses its declared field types, not `c_long` as an assumed time width.
+
+ARM32 explicitly excludes the unported DRM/KMS/DMA-BUF, dynamic instrumentation,
+and ELF64 module-loader backends. Those device nodes and syscall capabilities
+are absent or return Unsupported; existing architectures retain their behavior.
+Generic framebuffer/display abstractions remain available. ARM single-step is
+rejected rather than claiming success without an implementation.
+
+Signal stack and rt_sigaction output now retain native-width words and both
+32-bit mask words. ARM integer ucontext layout is declared with field/size
+assertions, but user handler registration and sigreturn return Unsupported until
+VFP signal records and the Linux ARM rt_sigframe transport are connected. This
+is not a claim of usable ARM signal handlers. Default/pending signal management
+remains the existing implementation. Linux ABI references:
+- https://raw.githubusercontent.com/torvalds/linux/master/arch/arm/include/uapi/asm/sigcontext.h
+- https://raw.githubusercontent.com/torvalds/linux/master/arch/arm/include/asm/ucontext.h
+
+Validation this batch: original ARM Starry build compiles these lower crates and
+fails in the kernel; `cargo xtask clippy --package starry-signal` passes its one
+configured base check. No runtime or physical-device result is implied.
