@@ -20,8 +20,8 @@ static mut RAM_CURRENT: usize = 0;
 /// # Safety
 /// 此函数仅应在单核环境下的早期启动阶段使用
 pub unsafe fn alloc(layout: Layout) -> Option<usize> {
-    let start = unsafe { RAM_CURRENT.align_up(layout.align()) };
-    let end = start + layout.size();
+    let start = unsafe { RAM_CURRENT.checked_next_multiple_of(layout.align())? };
+    let end = start.checked_add(layout.size())?;
 
     if end > unsafe { RAM_END } {
         return None;
@@ -93,6 +93,17 @@ impl FrameAllocator for Ram {
         unsafe {
             alloc(Layout::from_size_align_unchecked(page_size(), page_size())).map(|ptr| ptr.into())
         }
+    }
+
+    fn alloc_frames(&self, frames: usize, align: usize) -> Option<page_table_generic::PhysAddr> {
+        if frames == 0 {
+            return None;
+        }
+        let size = frames.checked_mul(page_size())?;
+        let layout = Layout::from_size_align(size, align.max(page_size())).ok()?;
+        // SAFETY: the existing bootstrap allocator exclusively owns this RAM;
+        // all root frames are contiguous and respect the hardware root alignment.
+        unsafe { alloc(layout).map(Into::into) }
     }
 
     fn dealloc_frame(&self, _frame: page_table_generic::PhysAddr) {}
