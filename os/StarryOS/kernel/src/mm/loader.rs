@@ -215,12 +215,15 @@ fn app_stack_region(args: &[String], envs: &[String], auxv: &[AuxEntry], sp: usi
 
     push(&b"\0".repeat(sp % 16));
 
-    if (envs.len() + args.len() + 3) & 1 != 0 {
-        push(padding_null.as_bytes());
-    }
-
     let has_random = auxv.iter().any(|entry| entry.get_type() == AuxType::RANDOM);
     let has_execfn = auxv.iter().any(|entry| entry.get_type() == AuxType::EXECFN);
+    // Count bytes rather than the parity of LP64 words. On ARM32 an auxv
+    // entry is eight bytes, so its entry count also affects 16-byte alignment.
+    let auxiliary_entries = auxv.len() + 1 + usize::from(!has_random) + usize::from(!has_execfn);
+    let metadata_bytes = (envs.len() + args.len() + 3) * size_of::<usize>()
+        + auxiliary_entries * size_of::<AuxEntry>();
+    let metadata_padding = (16 - metadata_bytes % 16) % 16;
+    push(&[0u8; 16][..metadata_padding]);
 
     // `push` prepends bytes to the stack image. Push the terminator first so
     // user memory presents auxv as: supplied entries, AT_RANDOM, AT_EXECFN,

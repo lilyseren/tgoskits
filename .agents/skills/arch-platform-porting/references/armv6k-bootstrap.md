@@ -170,3 +170,32 @@ Next functional milestone: load an actual ARM ELF32 /init through the original
 initramfs/VFS/ELF/process path. Remaining API audits include private ARM TLS
 syscalls/kuser expectations, modern stat64/rlimit/UID variants, signal VFP frames,
 long-uptime tick widths and arbitrary vmap-pointer physical translation.
+
+
+## First real ARM32 user init now runs
+
+The original Starry initramfs/VFS/ELF/process path now runs ELF32 /init. Actual
+UART reports `Enter user space: ip=0x10054, sp=0x7ffeff40`, then the user program
+prints once per second via write(2) and nanosleep(2). A live observation counted
+208 -> 209 messages over 1.2 seconds with no panic. Original kernel code handles
+syscalls, blocking, task switching and timer wakeup. No standalone kernel or
+probe scheduler is involved.
+
+Two native integration fixes were required: compute initial-stack metadata
+padding from actual native byte sizes (the old odd/even LP64-word rule omitted
+ARM32 auxv alignment), and retain the privileged low vector in Starry's own
+PageTable constructor as well as the ArceOS AddrSpace constructor. Starry owns
+its own user VMA manager; high kernel-root sharing alone does not retain VA 0.
+The user range must exclude that privileged vector page.
+
+The sample is apps/starry/qemu/armv6k-init. Its newc archive is loaded by QEMU at
+06000000 and advertised through the standard linux,initrd-start/end FDT fields;
+original someboot reserves it and original runtime unpacks it. The small user
+ELF includes its program-header table in PT_LOAD, as required by the existing
+ELF parser. That parser currently panics for a file without a mapped PHDR table;
+clean ENOEXEC rejection is separate hardening work.
+
+Evidence does not cover init exit/reaping, libc/TLS/signal support, arbitrary
+applications, non-yielding preemption, broad FP coverage or physical 3DS boot.
+The next board milestone is FIRM transport, truthful 3DS RAM/console resources
+and an actual 3DS timer backend rather than SP804.

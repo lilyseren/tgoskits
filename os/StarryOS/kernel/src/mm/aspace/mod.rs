@@ -52,12 +52,6 @@ pub(crate) mod vma;
 // These are intentionally exported as the new ownership/transaction surface;
 // they are consumed by the migration work as call sites leave the legacy
 // `MappingOperation` facade.
-pub use self::mutation::{
-    AppliedMutation, EvictionResult, MappingDelta, MutationError, MutationGate, MutationReceipt,
-    MutationState, PreparedMutation, PteDelta, PublishEvent, PublishedMutation,
-    PublishedPendingTlb, QuarantineError, QuarantineFailure, ResidentDelta, TlbQuarantine,
-    TlbRange, TlbRequest, VmaDelta,
-};
 use self::{
     accounting::ResidentWatermark,
     backend::{
@@ -69,6 +63,12 @@ use self::{
 pub use self::{
     backend::*,
     lifecycle::*,
+    mutation::{
+        AppliedMutation, EvictionResult, MappingDelta, MutationError, MutationGate,
+        MutationReceipt, MutationState, PreparedMutation, PteDelta, PublishEvent,
+        PublishedMutation, PublishedPendingTlb, QuarantineError, QuarantineFailure, ResidentDelta,
+        TlbQuarantine, TlbRange, TlbRequest, VmaDelta,
+    },
     objects::{
         EvictionError, EvictionLease, FrameLease, MappingGraphError, MappingSlot, MappingSlotKey,
         PageId, PageObject, PageState, RmapSet, SlotState, WritebackError, WritebackLease,
@@ -1667,6 +1667,10 @@ impl AddrSpace {
     }
 
     fn new_with_layout(layout: UserVirtualAddressLayout) -> StarryResult<Self> {
+        #[cfg(target_arch = "arm")]
+        if layout.range().start.as_usize() < PAGE_SIZE_4K {
+            return Err(StarryError::InvalidInput);
+        }
         Ok(Self {
             id: AddressSpaceId::allocate(),
             layout,
@@ -1674,7 +1678,17 @@ impl AddrSpace {
             heap: HeapState::new(USER_HEAP_BASE),
             executable_data: ExecutableDataLayout::default(),
             executable_file: None,
-            pt: PageTable::new(PagingAllocator).map_err(|_| StarryError::NoMemory)?,
+            pt: {
+                let pt = PageTable::new(PagingAllocator).map_err(|_| StarryError::NoMemory)?;
+                #[cfg(target_arch = "arm")]
+                {
+                    let mut pt = pt;
+                    ax_runtime::hal::paging::retain_cpu_vectors(&mut pt)?;
+                    pt
+                }
+                #[cfg(not(target_arch = "arm"))]
+                pt
+            },
             pte_domain: PageTableDomain::new(),
             mutation_gate: MutationGate::new(),
             published_epoch: Arc::new(core::sync::atomic::AtomicU64::new(0)),
