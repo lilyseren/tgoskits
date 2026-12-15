@@ -84,7 +84,13 @@ unsafe fn device_page(vaddr: usize, paddr: usize) -> Option<()> {
 }
 
 pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
-    assert!(!ax_cpu::interrupt::irqs_enabled());
+    // The primary publishes FINAL_TABLE before runtime IRQs can be enabled.
+    // After that boundary DEVICES is immutable: existing aliases may be read
+    // from ordinary runtime context, while new mappings use the shared mapper.
+    // SAFETY: this single-CPU flag is written once at the IRQ-off handoff,
+    // before runtime access; no writer remains after publication.
+    let finalized = unsafe { FINAL_TABLE };
+    assert!(finalized || !ax_cpu::interrupt::irqs_enabled());
     let start = address & !4095;
     let end = address.checked_add(size)?.checked_next_multiple_of(4096)?;
     if size == 0 || start == 0 || end > super::addrspace::PHYSICAL_WINDOW_END {
@@ -96,7 +102,7 @@ pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
     }
     // Pool directories belong only to the assembly head, never to the runtime
     // allocator. New runtime device mappings use the shared kernel mapper.
-    if unsafe { FINAL_TABLE } || DEVICES.is_full() {
+    if finalized || DEVICES.is_full() {
         return None;
     }
     if crate::fdt::memories().any(|ram| ram.start < end && start < ram.end) {
@@ -177,15 +183,27 @@ pub(super) fn finish() -> ! {
         ..Default::default()
     };
     let result = (|| {
+        let physical_image = crate::mem::kimage_range();
         for ram in crate::fdt::memories() {
-            table.map(&MapConfig {
-                vaddr: (super::Arch::_va(ram.start) as usize).into(),
-                paddr: ram.start.into(),
-                size: ram.len(),
-                pte: ram_flags,
-                allow_huge: true,
-                flush: false,
-            })?;
+            // The shared resource map resolves image RAM through its linked
+            // KImage alias. Retaining a second, unreported RAM-window alias
+            // would make ax-mm select already-mapped VAs for new kernel stacks.
+            for part in [
+                ram.start..ram.end.min(physical_image.start),
+                ram.start.max(physical_image.end)..ram.end,
+            ] {
+                if part.start >= part.end {
+                    continue;
+                }
+                table.map(&MapConfig {
+                    vaddr: (super::Arch::_va(part.start) as usize).into(),
+                    paddr: part.start.into(),
+                    size: part.len(),
+                    pte: ram_flags,
+                    allow_huge: true,
+                    flush: false,
+                })?;
+            }
         }
         let image = crate::mem::kimage_mapping_range();
         table.map(&MapConfig {

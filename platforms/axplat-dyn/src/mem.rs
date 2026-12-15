@@ -91,7 +91,19 @@ impl MemIf for MemIfImpl {
             CpuSharedMemoryModel::Coherent
         }
 
+        #[cfg(target_arch = "arm")]
+        {
+            // The ARMv6K backend keeps caches disabled and admits one CPU.
+            // One participating CPU has no inter-CPU cache-coherence obligation;
+            // this does not advertise an SMP/coherent-cache implementation.
+            if somehal::smp::cpu_count() == 1 {
+                CpuSharedMemoryModel::Coherent
+            } else {
+                CpuSharedMemoryModel::Unsupported
+            }
+        }
         #[cfg(not(any(
+            target_arch = "arm",
             target_arch = "aarch64",
             target_arch = "loongarch64",
             target_arch = "riscv64",

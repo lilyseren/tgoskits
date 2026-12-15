@@ -8,6 +8,7 @@ use alloc::string::String;
 ))]
 use ax_hal::irq::CPU_LOCAL_IRQ_DOMAIN;
 #[cfg(any(
+    target_arch = "arm",
     target_arch = "aarch64",
     target_arch = "loongarch64",
     target_arch = "riscv64",
@@ -48,6 +49,7 @@ fn resolve_binding_irq_source(source: ax_driver::BindingIrqSource) -> Result<Irq
 }
 
 #[cfg(any(
+    target_arch = "arm",
     target_arch = "aarch64",
     target_arch = "loongarch64",
     target_arch = "riscv64"
@@ -63,6 +65,7 @@ fn resolve_fdt_irq_spec(spec: ax_driver::FdtIrqSpec) -> Result<IrqId, IrqError> 
 }
 
 #[cfg(not(any(
+    target_arch = "arm",
     target_arch = "aarch64",
     target_arch = "loongarch64",
     target_arch = "riscv64"
@@ -72,10 +75,10 @@ fn resolve_fdt_irq_spec(_spec: ax_driver::FdtIrqSpec) -> Result<IrqId, IrqError>
 }
 
 /// Resolves a per-CPU trap IRQ through the platform IRQ domain.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 pub fn resolve_percpu_irq(irq: usize) -> IrqId {
-    let hwirq = HwIrq(u32::try_from(irq).expect("AArch64 per-CPU IRQ exceeds GIC INTID width"));
-    ax_hal::irq::resolve_percpu_irq(hwirq).expect("AArch64 per-CPU IRQ domain is not registered")
+    let hwirq = HwIrq(u32::try_from(irq).expect("Arm per-CPU IRQ exceeds GIC INTID width"));
+    ax_hal::irq::resolve_percpu_irq(hwirq).expect("Arm per-CPU IRQ domain is not registered")
 }
 
 /// Resolves a per-CPU trap IRQ through the platform IRQ domain.
@@ -86,6 +89,7 @@ pub fn resolve_percpu_irq(irq: usize) -> IrqId {
 
 /// Resolves a per-CPU trap IRQ through the platform IRQ domain.
 #[cfg(not(any(
+    target_arch = "arm",
     target_arch = "aarch64",
     target_arch = "loongarch64",
     target_arch = "x86_64"

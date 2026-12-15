@@ -141,3 +141,32 @@ The reduced-LTO QEMU command is still the original build entry:
 Normal release/LTO first link took about 23 minutes; these resource fixes take
 about two minutes to rebuild without LTO. Build options do not change kernel
 algorithms. RealView addresses belong to its DTS/config, not the CPU backend.
+
+
+## Original Starry reaches its init-loader boundary in QEMU
+
+Latest actual UART evidence now includes `Primary CPU 0 init OK`, the real PL011
+runtime console `serial0, ttyS0`, and Starry's pseudofs initialization/mounts:
+/dev, /dev/shm, /tmp, /dev/mqueue, /proc, /sys and /sys/kernel/debug. It initializes
+alarms, then entry.rs reports `No working init found among candidates` because
+this board boots an empty in-memory root. This establishes original kernel
+startup through the pre-init boundary; it does not establish ARM user execution,
+a shell, all scheduler/FP/IRQ behaviors or Old 3DS hardware startup.
+
+Further ARM integration repairs:
+- Drop the redundant RAM-window alias of physical kernel-image bytes in the
+  final boot root. The shared memory map resolves those bytes through KImage;
+  leaving an unreported second alias made the original virtual stack allocator
+  choose an apparently-free but already-mapped VA. No allocator algorithm was
+  replaced.
+- Existing boot-owned Device aliases can be reused after IRQ enable. The frozen
+  boot map rejects new mappings; the original generic runtime mapper owns those.
+- Add ARM32 to the existing FDT controller translation and per-CPU GIC IRQ route.
+- The cache-off ARM backend reports CPU-coherent memory only when exactly one
+  CPU participates; multiple CPUs still report Unsupported and secondary boot
+  remains unimplemented. This does not claim a cache-coherent SMP backend.
+
+Next functional milestone: load an actual ARM ELF32 /init through the original
+initramfs/VFS/ELF/process path. Remaining API audits include private ARM TLS
+syscalls/kuser expectations, modern stat64/rlimit/UID variants, signal VFP frames,
+long-uptime tick widths and arbitrary vmap-pointer physical translation.
