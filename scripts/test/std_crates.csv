@@ -23,13 +23,13 @@ ax-block
 ax-fs-ng
 ax-io
 axfs-ng-vfs
-rsext4
 ax-sched
 ax-linked-list-r4l
 axpanic
 ax-log
 ax-memory-set
 axfs-backends
+rsext4
 axklib
 rd-net
 ax-config
@@ -52,13 +52,13 @@ rockchip-soc
 sg200x-audio
 sg200x-pwm
 some-serial
-riscv-aia-driver
 virtio-gpu
 virtio-snd
 ax-arm-pl031
 someboot
 ranges-ext
 somehal
+riscv-aia-driver
 arm-gic-driver
 loongarch-intc-driver
 x86-apic-driver
@@ -92,6 +92,7 @@ sg200x-jpu
 intel-itco-watchdog
 starry-kernel
 ax-drm
+lwprintf-rs
 starry-signal
 starry-vm
 axbuild
