@@ -1,3 +1,4 @@
+mod console;
 mod ptm;
 mod pts;
 mod pty;
@@ -58,6 +59,9 @@ struct BoundTty<R, W> {
 }
 
 pub(crate) fn terminal_device(term: &(dyn Any + Send + Sync)) -> Option<TerminalDevice> {
+    if term.is::<BoundTty<console::ConsoleReader, console::ConsoleWriter>>() {
+        return Some(TerminalDevice::Path(String::from("/dev/console")));
+    }
     if let Some(bound) = term.downcast_ref::<BoundTty<pty::PtyReader, pty::PtyWriter>>() {
         bound.location.clone().map_or_else(
             || {

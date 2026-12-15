@@ -237,5 +237,22 @@ Actual local evidence for this board step: original xtask ARM build passed for
 RealView and Old 3DS; someboot/somehal xtask Clippy passed all 28 selected
 checks (existing target matrix; ARM Rust is covered by the actual ARM build).
 The original Starry image on realview-eb-mpcore enters ELF32 /init and repeatedly
-completes write/nanosleep, including beyond the clocksource wrap interval.
+completes write/nanosleep, Initial observation reached init; the later wrap check found a native-word
+truncation in axplat-dyn current_ticks. It must consume somehal ticks64 rather
+than widening an already-truncated usize. Revalidation is recorded below.
 The first FIRM is packaged and section/hash-validated, not physically booted.
+
+Wrap revalidation after ticks64 routing: the original MPCore /init continues
+past 100 write/nanosleep iterations, whereas the unchanged old path stopped
+at 42. The selected someboot/somehal/axplat-dyn Clippy plan passes all 38 checks.
+
+The first physical Old 3DS image reached original Starry pseudofs/alarm, then
+entry.rs:154 failed to open stdio with Vfs(NoSuchDevice), as photographed by
+the user. This proves that stage only, not user execution. Starry's serial-only
+TTY selector did not consume the runtime's existing RawHal console capability.
+The platform-console TTY adapter must use the original TaskConsoleInput/Output,
+Terminal and LineDiscipline, including controlling-terminal identity. Do not
+fake a UART, skip add_stdio, or replace the TTY implementation. Physical serial
+configuration changes remain Unsupported on this non-serial transport.
+The v2 board build passes and its FIRM sections/hashes validate; v2 hardware
+execution and the broad Starry kernel Clippy matrix remain unverified/deferred.

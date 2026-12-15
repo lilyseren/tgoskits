@@ -140,6 +140,7 @@ pub fn console_device() -> Arc<dyn DeviceDriver> {
         .console_index
         .and_then(|index| SERIAL_REGISTRY.entries.get(index))
         .map(|entry| entry.tty() as Arc<dyn DeviceDriver>)
+        .or_else(super::console::console_device)
         .unwrap_or_else(|| Arc::new(NoConsole))
 }
 
@@ -322,7 +323,7 @@ fn serial_config_from_termios(termios: &Termios2) -> Config {
     config
 }
 
-fn termios_requires_reconfigure(old: &Termios2, new: &Termios2) -> bool {
+pub(super) fn termios_requires_reconfigure(old: &Termios2, new: &Termios2) -> bool {
     old.baudrate() != new.baudrate()
         || old.data_bits() != new.data_bits()
         || old.stop_bits() != new.stop_bits()

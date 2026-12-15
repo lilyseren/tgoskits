@@ -54,9 +54,26 @@ https://github.com/qemu/qemu/blob/v8.2.0/hw/timer/arm_mptimer.c
 
 - 原 xtask ARM32 RealView 构建与 Old 3DS 配置构建通过；3DS 构建158秒。
 - 原 Starry 在 realview-eb-mpcore 进入 /init，持续 write/nanosleep，
-  观察时间超过100MHz 32位时钟源约43秒的回绕周期。
+  后续检查在约43秒处发现axplat-dyn把已截断usize扩为u64，
+  正修正为原时钟所有者提供的ticks64接口；结果另行记录。
 - cargo xtask clippy --package someboot --package somehal：28/28通过。
   当前矩阵未单列ARM，ARM由实际原内核编译覆盖；不称作ARM Clippy通过。
 - FIRM 8,931,840字节，分段/地址/BSS/暂存区/摘要检查通过。
 - 固件SHA-256：655c0f9e4a08c86033fd2dcf52128c0b8421663842a078570924df06b8925d21。
 - 未进行3DS实机启动、屏幕/时钟实测、SD、输入与shell；仍需领域审查。
+
+## 首次3DS实机反馈
+
+用户在首版FIRM（SHA655c0f9e...）上拍照确认原Starry初始化pseudofs和alarm，
+随后entry.rs:154建立stdio时返回Vfs(NoSuchDevice)。屏幕输出已跨原内核初始化保留，
+但Starry原TTY只从serial registry取得/dev/console，未消费runtime已有RawHal能力。
+修复在原TTY适配层增加TaskConsoleInput/Output消费者，复用原Terminal/LineDiscipline，
+不伪造串口、不绕过stdio、不把屏幕写入逻辑塞进内核进程入口。
+照片：用户IMG_20261215_214516.jpg。用户态和长期时钟尚未由这次实机证明。
+
+修正后的原QEMU /init超过100次write/nanosleep，旧代码同一程序约42次即停止。
+时钟涉及3包原Clippy计划38/38通过。stdio适配的Old 3DS原xtask构建通过（148秒）；
+Starry kernel完整Clippy矩阵未复跑，按当前实现优先的约定留给独立验证。
+v2 FIRM：8,952,320字节，SHA-256
+bcc094b9fc64f4a65c290e5aeeea8ef6ea65b140e914b2f2e8e9233c6a62f54d。
+它尚未经实机确认；不能将首版的部分启动结果移作v2用户态通过证据。
