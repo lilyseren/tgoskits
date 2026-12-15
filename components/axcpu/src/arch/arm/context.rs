@@ -15,6 +15,10 @@ pub struct TrapFrame {
     pub cpsr: usize,
     /// Task-owned user TLS register image, not a CPU-local anchor.
     pub tls: usize,
+    /// Task-owned user read/write thread register, separate from TPIDRURO.
+    pub tls_rw: usize,
+    /// Initialized storage keeping the machine frame eight-byte aligned.
+    pub reserved: usize,
 }
 
 impl TrapFrame {
@@ -86,10 +90,41 @@ impl TrapFrame {
     pub const fn set_tls(&mut self, v: usize) {
         self.tls = v;
     }
+    /// Gets the first Linux ARM EABI argument.
+    pub const fn arg0(&self) -> usize {
+        self.regs.r[0]
+    }
+    /// Gets the second Linux ARM EABI argument.
+    pub const fn arg1(&self) -> usize {
+        self.regs.r[1]
+    }
+    /// Gets the third Linux ARM EABI argument.
+    pub const fn arg2(&self) -> usize {
+        self.regs.r[2]
+    }
+    /// Gets the fourth Linux ARM EABI argument.
+    pub const fn arg3(&self) -> usize {
+        self.regs.r[3]
+    }
+    /// Gets the fifth Linux ARM EABI argument.
+    pub const fn arg4(&self) -> usize {
+        self.regs.r[4]
+    }
+    /// Gets the sixth Linux ARM EABI argument.
+    pub const fn arg5(&self) -> usize {
+        self.regs.r[5]
+    }
 }
 
-/// Integer-only SVC-mode context. CPU-local storage is runtime-owned and is never
-/// saved as task state. User TLS and floating point are not enabled by this backend.
+const _: () = {
+    assert!(core::mem::size_of::<TrapFrame>() == 80);
+    assert!(core::mem::offset_of!(TrapFrame, cpsr) == 64);
+    assert!(core::mem::offset_of!(TrapFrame, tls) == 68);
+    assert!(core::mem::offset_of!(TrapFrame, tls_rw) == 72);
+    assert!(core::mem::offset_of!(TrapFrame, reserved) == 76);
+};
+
+/// SVC task context with optional eager VFPv2 state and runtime-owned CPU locals.
 #[cfg(feature = "context")]
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -98,6 +133,8 @@ pub struct TaskContext {
     sp: usize,
     lr: usize,
     task_local: crate::TaskLocalState,
+    #[cfg(feature = "fp-simd")]
+    fp_state: super::fp::FpState,
 }
 
 #[cfg(feature = "context")]
@@ -126,10 +163,27 @@ impl TaskContext {
     pub const fn task_anchor(&self) -> Option<crate::context::TaskAnchor> {
         self.task_local.task_anchor()
     }
-    /// Completes preparation for an integer-only switch. The runtime owns current
-    /// publication; no FPU or task TLS register is part of this feature subset.
+    /// Captures the running parent's VFP state into an unpublished child.
+    #[cfg(all(feature = "fp-simd", feature = "uspace"))]
+    pub fn clone_user_fp_state_into(&self, child: &mut Self) {
+        assert!(
+            self.task_anchor().is_some(),
+            "FP clone parent must be bound"
+        );
+        assert!(
+            child.task_anchor().is_none(),
+            "FP clone child must be unpublished"
+        );
+        child.fp_state.save();
+    }
+    /// Completes eager FP transfer before runtime publication of the next task.
     pub fn prepare_switch_to(&mut self, _next: &Self) {
         assert!(!super::asm::irqs_enabled());
+        #[cfg(feature = "fp-simd")]
+        {
+            self.fp_state.save();
+            _next.fp_state.restore();
+        }
     }
     /// Transfers callee-saved registers, SP and LR between pinned SVC tasks.
     ///
@@ -158,6 +212,7 @@ const _: () = {
 unsafe extern "C" fn switch_raw(_current: *mut TaskContext, _next: *const TaskContext) {
     core::arch::naked_asm!(
         "stmia r0!, {{r4-r11}}",
+        "clrex",
         "str sp, [r0]",
         "str lr, [r0, #4]",
         "ldmia r1!, {{r4-r11}}",

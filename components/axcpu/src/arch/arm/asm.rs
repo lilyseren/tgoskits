@@ -117,3 +117,73 @@ pub fn flush_icache_all() {
 pub fn update_mmu_cache(address: VirtAddr) {
     flush_tlb(Some(address));
 }
+
+/// Installs an untagged complete ARM address space and invalidates the local TLB.
+/// Nonzero software tags cannot avoid the full-flush path on this backend.
+///
+/// # Safety
+/// The caller owns the CPU with IRQs off, TTBCR.N=0 and caches disabled. The root
+/// is live and 16 KiB aligned and retains the active kernel, vectors, stack and
+/// context mappings for the activation lease. Other CPUs are not affected.
+#[cfg(feature = "uspace")]
+pub unsafe fn install_user_address_space(address_space: crate::mmu::HardwareAddressSpace) {
+    assert!(!irqs_enabled());
+    // SAFETY: caller supplies the live, unsplit root and owns the CPU boundary.
+    unsafe {
+        write_user_page_table(address_space.root());
+    }
+    flush_tlb(None);
+}
+
+/// Probes current user read/write permission without touching the addressed page.
+///
+/// # Safety
+/// IRQs must remain off across the CP15 translation and PA-register read, and no
+/// FIQ handler may use that scratch bank. The caller owns the active ARM11 MMU
+/// regime; this is a permission snapshot, not a mapping lifetime guarantee.
+#[cfg(feature = "uspace")]
+pub unsafe fn user_access_ok_page(vaddr: usize, access: crate::UserAccessType) -> bool {
+    assert!(!irqs_enabled());
+    let address = vaddr & !0xfff;
+    let result: u32;
+    // SAFETY: caller excludes local scratch-register users; the CP15 operation
+    // performs a user-permission translation, never a load/store to user memory.
+    unsafe {
+        if access == crate::UserAccessType::Write {
+            asm!("mcr p15, 0, {a}, c7, c8, 3", "mcr p15, 0, {z}, c7, c5, 4", "mrc p15, 0, {r}, c7, c4, 0", a=in(reg) address, z=in(reg) 0u32, r=lateout(reg) result, options(nostack, preserves_flags));
+        } else {
+            asm!("mcr p15, 0, {a}, c7, c8, 2", "mcr p15, 0, {z}, c7, c5, 4", "mrc p15, 0, {r}, c7, c4, 0", a=in(reg) address, z=in(reg) 0u32, r=lateout(reg) result, options(nostack, preserves_flags));
+        }
+    }
+    result & 1 == 0
+}
+
+#[cfg(feature = "uspace")]
+core::arch::global_asm!(
+    ".equ ARM_USPACE_ENABLED, 1\n.equ ARM_EXCEPTION_TABLE_ENABLED, 1",
+    include_str!("access.S"),
+    options(raw)
+);
+#[cfg(all(not(feature = "uspace"), feature = "exception-table"))]
+core::arch::global_asm!(
+    ".equ ARM_USPACE_ENABLED, 0\n.equ ARM_EXCEPTION_TABLE_ENABLED, 1",
+    include_str!("access.S"),
+    options(raw)
+);
+#[cfg(not(any(feature = "uspace", feature = "exception-table")))]
+core::arch::global_asm!(
+    ".equ ARM_USPACE_ENABLED, 0\n.equ ARM_EXCEPTION_TABLE_ENABLED, 0",
+    include_str!("access.S"),
+    options(raw)
+);
+
+#[cfg(feature = "uspace")]
+unsafe extern "C" {
+    /// Copies bytes and returns the uncopied count after an ordinary fixup.
+    ///
+    /// # Safety
+    /// Both ranges must be valid for the caller to name, nonoverlapping, and
+    /// bounded without wrap. User permissions and the activation lease remain
+    /// caller-owned; faults use the original runtime exception-table protocol.
+    pub fn user_copy(dst: *mut u8, src: *const u8, size: usize) -> usize;
+}

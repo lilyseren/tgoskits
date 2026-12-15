@@ -1,6 +1,43 @@
 //! Initial ARMv6K unsplit address-space installation.
 use crate::PhysAddr;
 
+/// Returns the runtime vector page that the platform must alias at virtual zero.
+pub fn vector_base() -> crate::VirtAddr {
+    unsafe extern "C" {
+        static __axcpu_arm_vectors: [u32; 16];
+    }
+    crate::VirtAddr::from_usize(core::ptr::addr_of!(__axcpu_arm_vectors) as usize)
+}
+
+/// Selects the low-vector runtime entry after its page alias is installed.
+///
+/// # Safety
+/// Run in SVC mode with IRQ/FIQ masked, translation active and caches disabled.
+/// The platform must retain the vector page alias at VA 0, mapped kernel entry
+/// code and a live aligned SVC stack, and install the runtime hooks before any
+/// exception can require them. User entry additionally retains its run boundary.
+pub unsafe fn init_trap() {
+    assert_eq!(super::registers::read_cpsr() & 0xdf, 0xd3);
+    assert_eq!(vector_base().as_usize() & 0xfff, 0);
+    let mut control: u32;
+    // SAFETY: the platform owns exception-vector installation and all aliases.
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {v}, c1, c0, 0",v=out(reg) control,options(nostack));
+        assert!(
+            control & 1 != 0,
+            "low runtime vectors require active translation"
+        );
+        control &= !(1 << 13);
+        core::arch::asm!("mcr p15, 0, {v}, c1, c0, 0",v=in(reg) control,options(nostack));
+    }
+    super::barrier::instruction_sync();
+    #[cfg(feature = "fp-simd")]
+    // SAFETY: this boot boundary owns privileged state with IRQ/FIQ masked.
+    unsafe {
+        super::fp::init()
+    };
+}
+
 /// Installs a short-descriptor root and domain-zero client access.
 ///
 /// # Safety

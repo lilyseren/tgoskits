@@ -1,7 +1,7 @@
 # ARMv6K bootstrap 后端
 
-ARM32 当前接通 ax-cpu base 和整数 context feature，不能作为完整 StarryOS 平台使用。
-uspace/exception-table/FP/TLS/PMU/虚拟化能力在缺少实现时明确编译失败。
+ARM32 已实现 ax-cpu base、context、uspace、exception-table、用户 TLS 和可选 VFPv2 现场传递；尚不能作为完整 StarryOS 平台使用。
+内核 TLS、PMU 和虚拟化仍明确编译失败。新增入口只有编译证据，未计运行通过。
 使用 `[12,8]` 短描述符几何、4 KiB 小页、1 MiB section；根表 16 KiB 对齐。
 二级表按通用分配器分配/回收 4 KiB，硬件只使用前 1 KiB。TTBCR.N=0，domain 0 client。
 首阶段单核、缓存关闭、ASID 容量 1、本地完整 TLB 失效；无跨核失效或平台定时器承诺。
@@ -13,7 +13,7 @@ uspace/exception-table/FP/TLS/PMU/虚拟化能力在缺少实现时明确编译�
 3DS FIRM 启动模拟只证明交接和早期 framebuffer；接入版仍需要实机确认。
 
 整数 TaskContext 在 SVC/IRQ-masked 边界保存 r4-r11/SP/LR，CPU-local 寄存器不属于任务状态。
-当前任务发布仍归运行时，不创建另一套 CPU 寄存器当前任务指针；任务 TLS/浮点尚不支持。
+当前任务发布仍归运行时，不创建另一套 CPU 寄存器当前任务指针；用户 TLS 与可选 VFPv2 按原 TaskContext/UserContext 接口传递。
 cpu-local 通过 TPIDRPRW 固定 CPUArea，当前任务使用 RuntimeAnchor 槽与共享切换事务。
 独立诊断用 MPCore 私有定时器/PPI29，先检查安全点切换，再抢占两个不主动让出的线程。
 IRQ/SVC 交接保存被打断 SVC 的 LR/SPSR；leaf 探针验证寄存器与返回地址，避免仅凭忙循环宣称通过。
@@ -27,3 +27,7 @@ rootfs 元数据文件名仅用于构建注册，不表示已提供 ARM32 rootfs
 
 本地 lwprintf 依赖修补仅接受已验证的 ARM little-endian/soft-float ABI，保留原格式化实现，通过实际 C 编译器发现头文件。项目自定义 ARM JSON 目标也必须编译检查，不能仅验证宿主或内置近似目标。
 POSIX setjmp 的 ARM 存储声明不表示跳转执行已验证；DMA32 的 4 GiB 排他上界不得放入 32 位 usize。依赖/ABI 证据与原内核运行证据分开报告。
+
+ARM32 异常实现使用 SRS/RFE、80 字节整数 TrapFrame 和每任务 SVC 栈；平台先安装 VA 0 向量页，不能假定 ARM11 有 VBAR。
+用户 SVC/IRQ/fault 返回原 runtime 的 ReturnReason；用户访问修复复用原 exception table。VFPv2 使用 FSTMX/FLDMX 的 33-word 镜像，不能复制 AArch64 的 32 个向量寄存器布局。
+详情及未验证边界见 [用户入口设计](../../../../docs/design/arm32-user-entry.md)。按用户要求，后续运行验证交给独立测试会话，不扩大诊断固件。
