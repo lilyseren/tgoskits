@@ -26,7 +26,7 @@ cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/Starry
 ```
 
 已越过 someboot 的架构拒绝并生成静态 ARM ELF32 链接脚本；ARM32 架构运行时入口尚未实现。原 axbuild 为 ARM32 选择固定地址链接，其余原架构仍使用 PIE。
-实际构建暴露 lwprintf-rs 拒绝 arm、POSIX setjmp 缺少 ARM 类型等依赖缺口。POSIX 指针类型、指针上下限与 SIZE_MAX 的 64 位假设已按目标宽度修正，C ABI 断言在原 ARM32 头文件失败、修改后 ARM32/AArch64 均通过。
+本批已修复 lwprintf 的 ARM C 编译/绑定、POSIX setjmp 存储声明和 buddy-slab DMA32 上界位宽问题；当前构建停在 ax-cpu 未实现的用户态能力与接口。C 存储声明和宿主检查不等于 ARM 执行或完整内核启动。依赖修补边界见 arm32-c-dependencies.md。
 实验板配置与 rootfs 元数据不表示已提供可启动 StarryOS 或 ARM32 rootfs。
 uspace、异常表、FP、TLS、虚拟化和 PMU 等未支持能力仍明确编译失败。
 

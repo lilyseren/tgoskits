@@ -24,3 +24,6 @@ someboot 增加 ARM32 静态 ELF32 链接模板及显式物理/虚拟基址输�
 平台需设置 SOMEBOOT_ARM_KERNEL_LOAD_PADDR/VADDR；链接检查拒绝超出 32 位/非页对齐地址、动态镜像与 kernel TLS。
 详见 [静态链接检查点](../../../../docs/design/arm32-someboot-linker.md)。真实 ARM 链接证据不等于内核启动。
 rootfs 元数据文件名仅用于构建注册，不表示已提供 ARM32 rootfs；不能绕过缺失能力检查伪装可启动。
+
+本地 lwprintf 依赖修补仅接受已验证的 ARM little-endian/soft-float ABI，保留原格式化实现，通过实际 C 编译器发现头文件。项目自定义 ARM JSON 目标也必须编译检查，不能仅验证宿主或内置近似目标。
+POSIX setjmp 的 ARM 存储声明不表示跳转执行已验证；DMA32 的 4 GiB 排他上界不得放入 32 位 usize。依赖/ABI 证据与原内核运行证据分开报告。
