@@ -46,7 +46,7 @@ pub fn wait_for_irqs_disabled() {
     enable_irqs();
 }
 /// Masks IRQs and parks the CPU.
-pub fn halt() {
+pub fn halt() -> ! {
     disable_irqs();
     loop {
         wait_for_irqs();

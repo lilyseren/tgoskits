@@ -1,4 +1,5 @@
-//! Lifetime-bound kernel register view; the boot owner still supplies vectors.
+//! Kernel and boot exception views over the CPU-owned vector.
+pub(super) static mut BOOT_TRAPS: bool = false;
 use super::context::TrapFrame;
 use crate::trap::TrapOrigin;
 
@@ -155,6 +156,28 @@ unsafe extern "C" fn __axcpu_arm_kernel_trap(raw: *mut TrapFrame, kind: u32) {
         "ARM runtime kernel traps require SVC mode"
     );
     let kind = TrapKind::from_raw(kind);
+    // SAFETY: boot mode is published before any IRQ or secondary can run;
+    // runtime takeover installs vectors with local IRQs masked.
+    if unsafe { BOOT_TRAPS } {
+        let (status, address) = if matches!(kind, TrapKind::DataAbort | TrapKind::PrefetchAbort) {
+            abort_registers(kind == TrapKind::PrefetchAbort)
+        } else {
+            (0, 0)
+        };
+        crate::trap::boot::boot_trap_handler::handle(&crate::trap::boot::BootException {
+            registers: raw.regs,
+            pc: raw.ip(),
+            sp: raw.sp(),
+            status: raw.cpsr as u64,
+            syndrome: ((kind as u64) << 32) | u64::from(status),
+            fault_address: crate::VirtAddr::from_usize(if kind == TrapKind::PrefetchAbort {
+                raw.ip()
+            } else {
+                address
+            }),
+        });
+        return;
+    }
     if kind == TrapKind::Irq {
         crate::trap::dispatch_irq(
             kind as usize,

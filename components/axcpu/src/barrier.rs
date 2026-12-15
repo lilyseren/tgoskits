@@ -7,5 +7,5 @@
 ))]
 pub use crate::arch::current::barrier::data_fence;
 pub use crate::arch::current::barrier::synchronize_page_table_writes;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 pub use crate::arch::current::barrier::{data_sync_system, instruction_sync};

@@ -17,6 +17,8 @@ pub fn vector_base() -> crate::VirtAddr {
 /// code and a live aligned SVC stack, and install the runtime hooks before any
 /// exception can require them. User entry additionally retains its run boundary.
 pub unsafe fn init_trap() {
+    // SAFETY: exception-vector ownership changes only at the IRQ-off boot boundary.
+    unsafe { super::trap::BOOT_TRAPS = false };
     assert_eq!(super::registers::read_cpsr() & 0xdf, 0xd3);
     assert_eq!(vector_base().as_usize() & 0xfff, 0);
     let mut control: u32;
@@ -82,4 +84,17 @@ pub fn dispatch_data_abort(address: crate::VirtAddr, status: u32, parent_status:
     };
     flags.set(F::USER, parent_status & 31 == 16);
     crate::trap::call_page_fault_handler_with_parent_irqs(address, flags, parent_status & 0x80 == 0)
+}
+
+/// Installs the same vector with boot-owned, CPU-local-independent diagnostics.
+///
+/// # Safety
+/// Same mapping, mode and interrupt requirements as `init_trap`; call before
+/// secondary startup, and retain the boot handler until runtime takeover.
+pub unsafe fn init_boot_trap() {
+    // SAFETY: the boot owner retains the vector and stack described above.
+    unsafe {
+        init_trap();
+        super::trap::BOOT_TRAPS = true;
+    }
 }

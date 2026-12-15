@@ -20,7 +20,7 @@ IRQ/SVC 交接保存被打断 SVC 的 LR/SPSR；leaf 探针验证寄存器与返
 该证据不等同于 SMP 调度或 somehal/ArceOS 运行时已接通；3DS 新版仍待实机确认。
 
 axbuild 已注册 arm/armv6k-none-eabi 自定义 bare target（CPU mpcore），StarryOS 增加 old3ds-armv6k 编译配置。
-someboot 增加 ARM32 静态 ELF32 链接模板及显式物理/虚拟基址输入；尚无 ARM32 someboot 架构运行时入口。
+someboot 增加 ARM32 静态 ELF32 链接模板及显式物理/虚拟基址输入；已接入 ARM32 someboot 静态直接入口与原主核交接，尚无内核运行证明。
 平台需设置 SOMEBOOT_ARM_KERNEL_LOAD_PADDR/VADDR；链接检查拒绝超出 32 位/非页对齐地址、动态镜像与 kernel TLS。
 详见 [静态链接检查点](../../../../docs/design/arm32-someboot-linker.md)。真实 ARM 链接证据不等于内核启动。
 rootfs 元数据文件名仅用于构建注册，不表示已提供 ARM32 rootfs；不能绕过缺失能力检查伪装可启动。
@@ -33,3 +33,5 @@ ARM32 异常实现使用 SRS/RFE、80 字节整数 TrapFrame 和每任务 SVC �
 详情及未验证边界见 [用户入口设计](../../../../docs/design/arm32-user-entry.md)。按用户要求，后续运行验证交给独立测试会话，不扩大诊断固件。
 
 静态 ARM32 head 的当前实现与未接通边界见 [启动入口设计](../../../../docs/design/arm32-someboot-entry.md)。不能把 head 源码或诊断 FIRM 当作原 someboot 全启动；设备访问前必须重建精确 Device 映射。
+
+2026-12-15：someboot 原版编译已越过 ARM32 后端。设备通过原 FDT 总线翻译取得，MMIO 访问前按页转为 Device，静态拆分池不能交给运行时回收。原 Ram 连续分配用于 16 KiB 根。SP804 仅供具有此设备的平台，3DS 时钟、GIC 父域/级联和用户根低向量复制仍需完成；详见启动设计。当前剩余编译阻塞含 drm-kapi 的 32 位 ABI 假设。
