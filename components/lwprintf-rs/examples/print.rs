@@ -1,4 +1,3 @@
-#![feature(c_variadic)]
 #![allow(unsafe_op_in_unsafe_fn)]
 use lwprintf_rs::{
     CustomOutPut, LwprintfObj, lwprintf_init, lwprintf_init_ex, lwprintf_printf,

@@ -22,7 +22,12 @@ use crate::{
 pub const MAX_ORDER: usize = 20;
 
 /// DMA32 zone upper bound (4 GiB physical).
-const DMA32_LIMIT: usize = 0x1_0000_0000;
+const DMA32_LIMIT: u64 = 0x1_0000_0000;
+
+fn fits_dma32_range(start: usize, size: usize) -> bool {
+    let start = start as u64;
+    start <= DMA32_LIMIT && size as u64 <= DMA32_LIMIT - start
+}
 
 fn normalize_region(
     region_start: usize,
@@ -664,7 +669,7 @@ impl<const PAGE_SIZE: usize> BuddyAllocator<PAGE_SIZE> {
                 let addr = section.heap_start + target_pfn * PAGE_SIZE;
                 let phys = interface::virt_to_phys(addr);
                 let block_bytes = (1usize << alloc_order) * PAGE_SIZE;
-                if phys + block_bytes <= DMA32_LIMIT && addr.is_multiple_of(align) {
+                if fits_dma32_range(phys, block_bytes) && addr.is_multiple_of(align) {
                     unsafe {
                         free_list_remove(
                             section.meta,
@@ -827,5 +832,23 @@ impl<const PAGE_SIZE: usize> BuddyAllocator<PAGE_SIZE> {
             section = current.next;
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod dma32_range_tests {
+    #[test]
+    fn dma32_bounds_include_the_last_byte_without_address_overflow() {
+        for (start, size, expected) in [
+            (0, 4096, true),
+            (u32::MAX as usize, 1, true),
+            (u32::MAX as usize, 2, false),
+            (usize::MAX, 1, usize::BITS == 32),
+        ] {
+            assert_eq!(super::fits_dma32_range(start, size), expected);
+        }
+        if let Ok(limit) = usize::try_from(1u64 << 32) {
+            assert!(!super::fits_dma32_range(limit, 1));
+        }
     }
 }

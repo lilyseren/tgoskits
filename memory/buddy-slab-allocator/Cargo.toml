@@ -45,3 +45,9 @@ host-test = ["ax-sync/host-test"]
 [dev-dependencies]
 divan = "0.1.21"
 rand = { version = "0.10", features = ["std_rng"] }
+
+[[package.metadata.clippy.configurations]]
+name = "armv6k-bare"
+target = "armv6-none-eabi"
+features = []
+env = { RUSTFLAGS = "-Ctarget-cpu=mpcore", CARGO_UNSTABLE_BUILD_STD = "core,alloc" }
