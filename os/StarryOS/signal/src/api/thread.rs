@@ -16,7 +16,9 @@ use crate::{
     SignalInfo, SignalOSAction, SignalResult, SignalSet, SignalStack, Signo, arch::UContext,
 };
 
-#[repr(C, align(16))]
+#[repr(C)]
+#[cfg_attr(target_arch = "arm", repr(align(8)))]
+#[cfg_attr(not(target_arch = "arm"), repr(align(16)))]
 #[derive(Clone, Copy)]
 struct SignalFrame {
     ucontext: UContext,
@@ -545,6 +547,9 @@ impl ThreadSignalManager {
         vm: &mut I,
         uctx: &mut UserContext,
     ) -> SignalResult<crate::arch::SignalFpRestore> {
+        if !crate::arch::SIGNAL_HANDLERS_SUPPORTED {
+            return Err(crate::SignalError::Unsupported);
+        }
         let frame_ptr = uctx.sp() as *const SignalFrame;
         // copy the saved frame back from uspace
         let frame: SignalFrame = unsafe { frame_ptr.vm_read_uninit(vm)?.assume_init() };

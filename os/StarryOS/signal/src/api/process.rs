@@ -433,6 +433,13 @@ impl ProcessSignalManager {
         new_action: Option<SignalAction>,
         oldact: *mut kernel_sigaction,
     ) -> SignalResult<isize> {
+        if !crate::arch::SIGNAL_HANDLERS_SUPPORTED
+            && new_action
+                .as_ref()
+                .is_some_and(|act| matches!(act.disposition, SignalDisposition::Handler(_)))
+        {
+            return Err(crate::SignalError::Unsupported);
+        }
         if let Some(act) = new_action.as_ref() {
             debug!("sys_rt_sigaction <= signo: {signo:?}, act: {act:?}");
         }
@@ -465,31 +472,42 @@ fn write_kernel_sigaction<I: VmIo>(
 }
 
 #[cfg(sa_restorer)]
-fn kernel_sigaction_words(action: kernel_sigaction) -> [usize; 4] {
-    [
-        action
-            .sa_handler_kernel
-            .map_or(0, |handler| handler as usize),
-        action.sa_flags as usize,
-        action.sa_restorer.map_or(0, |restorer| restorer as usize),
-        action.sa_mask.sig[0] as usize,
-    ]
+fn kernel_sigaction_words(
+    action: kernel_sigaction,
+) -> [usize; 3 + size_of::<SignalSet>() / size_of::<usize>()] {
+    let mut words = [0; 3 + size_of::<SignalSet>() / size_of::<usize>()];
+    words[0] = action
+        .sa_handler_kernel
+        .map_or(0, |handler| handler as usize);
+    words[1] = action.sa_flags as usize;
+    words[2] = action.sa_restorer.map_or(0, |restorer| restorer as usize);
+    for (dst, src) in words[3..].iter_mut().zip(action.sa_mask.sig) {
+        *dst = src as usize;
+    }
+    words
 }
 
 #[cfg(not(sa_restorer))]
-fn kernel_sigaction_words(action: kernel_sigaction) -> [usize; 3] {
-    [
-        action
-            .sa_handler_kernel
-            .map_or(0, |handler| handler as usize),
-        action.sa_flags as usize,
-        action.sa_mask.sig[0] as usize,
-    ]
+fn kernel_sigaction_words(
+    action: kernel_sigaction,
+) -> [usize; 2 + size_of::<SignalSet>() / size_of::<usize>()] {
+    let mut words = [0; 2 + size_of::<SignalSet>() / size_of::<usize>()];
+    words[0] = action
+        .sa_handler_kernel
+        .map_or(0, |handler| handler as usize);
+    words[1] = action.sa_flags as usize;
+    for (dst, src) in words[2..].iter_mut().zip(action.sa_mask.sig) {
+        *dst = src as usize;
+    }
+    words
 }
 
 #[cfg(sa_restorer)]
 const _: () = {
-    assert!(size_of::<kernel_sigaction>() == 4 * size_of::<usize>());
+    assert!(
+        size_of::<kernel_sigaction>()
+            == 2 * size_of::<usize>() + size_of::<SignalSet>() + size_of::<SignalSet>()
+    );
     assert!(offset_of!(kernel_sigaction, sa_handler_kernel) == 0);
     assert!(offset_of!(kernel_sigaction, sa_flags) == size_of::<usize>());
     assert!(offset_of!(kernel_sigaction, sa_restorer) == 2 * size_of::<usize>());
@@ -498,7 +516,7 @@ const _: () = {
 
 #[cfg(not(sa_restorer))]
 const _: () = {
-    assert!(size_of::<kernel_sigaction>() == 3 * size_of::<usize>());
+    assert!(size_of::<kernel_sigaction>() == 2 * size_of::<usize>() + size_of::<SignalSet>());
     assert!(offset_of!(kernel_sigaction, sa_handler_kernel) == 0);
     assert!(offset_of!(kernel_sigaction, sa_flags) == size_of::<usize>());
     assert!(offset_of!(kernel_sigaction, sa_mask) == 2 * size_of::<usize>());

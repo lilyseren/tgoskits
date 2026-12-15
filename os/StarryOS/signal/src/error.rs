@@ -3,6 +3,9 @@ use starry_vm::VmError;
 /// Errors produced by signal-management operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SignalError {
+    /// This architecture has no complete user signal-frame backend yet.
+    #[error("user signal handlers are unsupported on this architecture")]
+    Unsupported,
     /// Preparing thread signal state exhausted memory.
     #[error("signal allocation failed")]
     NoMemory,

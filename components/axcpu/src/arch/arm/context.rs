@@ -102,6 +102,18 @@ impl TrapFrame {
     pub const fn arg2(&self) -> usize {
         self.regs.r[2]
     }
+    /// Sets Linux ARM EABI argument 0.
+    pub const fn set_arg0(&mut self, value: usize) {
+        self.regs.r[0] = value;
+    }
+    /// Sets Linux ARM EABI argument 1.
+    pub const fn set_arg1(&mut self, value: usize) {
+        self.regs.r[1] = value;
+    }
+    /// Sets Linux ARM EABI argument 2.
+    pub const fn set_arg2(&mut self, value: usize) {
+        self.regs.r[2] = value;
+    }
     /// Gets the fourth Linux ARM EABI argument.
     pub const fn arg3(&self) -> usize {
         self.regs.r[3]

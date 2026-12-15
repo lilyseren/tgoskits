@@ -5,6 +5,9 @@ cfg_if::cfg_if! {
     } else if #[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))] {
         mod riscv;
         pub use self::riscv::*;
+    } else if #[cfg(target_arch = "arm")] {
+        mod arm;
+        pub use self::arm::*;
     } else if #[cfg(target_arch = "aarch64")]{
         mod aarch64;
         pub use self::aarch64::*;
@@ -30,3 +33,6 @@ pub fn signal_trampoline_address() -> usize {
 
     signal_trampoline.as_ptr() as usize
 }
+
+/// ARM32 still lacks VFP signal records and the Linux rt_sigframe transport.
+pub const SIGNAL_HANDLERS_SUPPORTED: bool = !cfg!(target_arch = "arm");
