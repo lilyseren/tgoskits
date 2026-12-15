@@ -7,7 +7,7 @@
 // records. These are pure kernel records with no GPU-driver dependency.
 
 use core::{
-    ffi::{c_char, c_uint, c_ulong, c_void},
+    ffi::{c_char, c_long, c_uint, c_ulong, c_void},
     mem::ManuallyDrop,
     sync::atomic::{AtomicI32, AtomicI64},
 };
@@ -227,8 +227,8 @@ pub struct DmaFenceChain {
     // Linux overlays the chain callback and irq_work at this exact offset.
     pub work: IrqWork,
 }
-const _: [(); 120] = [(); core::mem::size_of::<DmaFenceChain>()];
-const _: [(); 88] = [(); core::mem::offset_of!(DmaFenceChain, work)];
+const _: [(); crate::config::abi_layout(120, 96)] = [(); core::mem::size_of::<DmaFenceChain>()];
+const _: [(); crate::config::abi_layout(88, 72)] = [(); core::mem::offset_of!(DmaFenceChain, work)];
 
 /// Layout of `struct dma_fence_ops` (include/linux/dma-fence.h), first two hooks
 /// used by this file; the remaining hooks are reserved and left NULL.
@@ -238,7 +238,7 @@ pub struct DmaFenceOps {
     pub get_timeline_name: Option<unsafe extern "C" fn(*mut DmaFence) -> *const c_char>,
     pub enable_signaling: Option<unsafe extern "C" fn(*mut DmaFence) -> bool>,
     pub signaled: Option<unsafe extern "C" fn(*mut DmaFence) -> bool>,
-    pub wait: Option<unsafe extern "C" fn(*mut DmaFence, bool, i64) -> i64>,
+    pub wait: Option<unsafe extern "C" fn(*mut DmaFence, bool, c_long) -> c_long>,
     pub release: Option<unsafe extern "C" fn(*mut DmaFence)>,
     pub set_deadline: Option<unsafe extern "C" fn(*mut DmaFence, i64)>,
 }
@@ -264,7 +264,7 @@ pub struct WaitQueueHead {
 }
 
 pub use crate::xarray::XArray;
-const _: [(); 16] = [(); core::mem::size_of::<XArray>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::size_of::<XArray>()];
 
 // Linux v7.2.3 framework records embedded by value in DRM driver
 // objects. Their storage is kernel-owned; only their ABI size/alignment
@@ -285,8 +285,8 @@ pub struct DrmMmNode {
     pub subtree_max_hole: u64,
     pub flags: c_ulong,
 }
-const _: [(); 168] = [(); core::mem::size_of::<DrmMmNode>()];
-const _: [(); 160] = [(); core::mem::offset_of!(DrmMmNode, flags)];
+const _: [(); crate::config::abi_layout(168, 112)] = [(); core::mem::size_of::<DrmMmNode>()];
+const _: [(); crate::config::abi_layout(160, 104)] = [(); core::mem::offset_of!(DrmMmNode, flags)];
 
 #[repr(C, align(8))]
 pub struct IrqWork {
@@ -326,9 +326,9 @@ pub struct SgTable {
     pub nents: u32,
     pub orig_nents: u32,
 }
-const _: [(); 16] = [(); core::mem::size_of::<SgTable>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::size_of::<SgTable>()];
 const _: [(); 0] = [(); core::mem::offset_of!(SgTable, sgl)];
-const _: [(); 8] = [(); core::mem::offset_of!(SgTable, nents)];
+const _: [(); crate::config::abi_layout(8, 4)] = [(); core::mem::offset_of!(SgTable, nents)];
 
 #[repr(C)]
 pub struct RadixTreeRoot {
@@ -336,7 +336,7 @@ pub struct RadixTreeRoot {
     pub gfp_mask: u32,
     pub rnode: *mut c_void,
 }
-const _: [(); 16] = [(); core::mem::size_of::<RadixTreeRoot>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::size_of::<RadixTreeRoot>()];
 
 /// Source `struct drm_mm` from `include/drm/drm_mm.h`.
 #[repr(C)]
@@ -387,19 +387,19 @@ pub struct Page {
 }
 
 // Linux forward declarations used only behind pointers in this header.
-#[repr(C, align(8))]
+#[repr(C)]
 pub struct File {
-    pub _before_f_mapping: [u8; 16],
+    pub _before_f_mapping: [u8; 8 + core::mem::size_of::<usize>()],
     pub f_mapping: *mut c_void,
     pub private_data: *mut c_void,
     pub f_inode: *mut c_void,
     pub f_flags: c_uint,
     pub _tail: [u8; 132],
 }
-const _: [(); 176] = [(); core::mem::size_of::<File>()];
-const _: [(); 16] = [(); core::mem::offset_of!(File, f_mapping)];
-const _: [(); 24] = [(); core::mem::offset_of!(File, private_data)];
-const _: [(); 40] = [(); core::mem::offset_of!(File, f_flags)];
+const _: [(); crate::config::abi_layout(176, 160)] = [(); core::mem::size_of::<File>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::offset_of!(File, f_mapping)];
+const _: [(); crate::config::abi_layout(24, 16)] = [(); core::mem::offset_of!(File, private_data)];
+const _: [(); crate::config::abi_layout(40, 24)] = [(); core::mem::offset_of!(File, f_flags)];
 
 /// `struct ww_acquire_ctx` storage for the selected x86_64 config:
 /// RT/debug WW/lockdep disabled.

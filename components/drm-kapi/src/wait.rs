@@ -871,7 +871,7 @@ pub unsafe extern "C" fn finish_wait(wq: *const WaitQueueHead, entry: *mut WaitQ
     let next = unsafe { (*entry).entry.next };
     // SAFETY: entry is valid storage with an initialized ListHead.
     if !next.is_null() && !list_empty(unsafe { &(*entry).entry }) {
-        let mut flags = 0u64;
+        let mut flags = 0 as core::ffi::c_ulong;
         let head = wq.cast_mut();
         // SAFETY: head is non-null and points to an initialized WaitQueueHead.
         unsafe { spin_lock_irqsave(&mut (*head).lock, &mut flags) };
@@ -902,7 +902,7 @@ pub unsafe extern "C" fn c_add_wait_queue(wq: *mut WaitQueueHead, entry: *mut Wa
 /// # Safety
 /// `wq` must point to an initialized `WaitQueueHead` and `entry` must point to a live `WaitQueueEntry` not linked to another list.
 unsafe fn queue_entry_locked(wq: *mut WaitQueueHead, entry: *mut WaitQueueEntry, head: bool) {
-    let mut flags = 0u64;
+    let mut flags = 0 as core::ffi::c_ulong;
     // SAFETY: wq points to an initialized WaitQueueHead.
     unsafe { spin_lock_irqsave(&mut (*wq).lock, &mut flags) };
     // SAFETY: wq.lock is held, wq.head is the queue sentinel, and entry.entry is valid storage.
@@ -942,7 +942,7 @@ static VAR_WAIT_TABLE: [VarWaitSlot; VAR_WAIT_BUCKETS] = [const {
 /// Linux `__var_waitqueue()`: the wait queue hashed from an address.
 #[unsafe(no_mangle)]
 pub extern "C" fn __var_waitqueue(addr: *mut c_void) -> *mut WaitQueueHead {
-    let hashed = (addr as usize >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58;
+    let hashed = ((addr as usize as u64 >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize;
     let slot = &VAR_WAIT_TABLE[hashed % VAR_WAIT_BUCKETS];
     loop {
         match slot
@@ -1008,7 +1008,7 @@ pub unsafe extern "C" fn prepare_to_wait_event(
     state: i32,
 ) -> i64 {
     assert!(!wq_head.is_null() && !wq_entry.is_null());
-    let mut flags = 0u64;
+    let mut flags = 0 as core::ffi::c_ulong;
     // SAFETY: wq_head is non-null and points to an initialized WaitQueueHead.
     unsafe { spin_lock_irqsave(&mut (*wq_head).lock, &mut flags) };
     let mut ret = 0i64;

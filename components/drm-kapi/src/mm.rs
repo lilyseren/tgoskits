@@ -21,8 +21,9 @@ pub struct VmAreaStruct {
     pub vm_page_prot: PgProt,
     pub vm_flags: c_ulong,
     pub vm_lock_seq: u32,
+    #[cfg(target_pointer_width = "64")]
     _vm_lock_seq_pad: u32,
-    _anon_vma_chain: [u8; 16],
+    _anon_vma_chain: [u8; 2 * core::mem::size_of::<usize>()],
     _anon_vma: *mut c_void,
     pub vm_ops: *const VmOperationsStruct,
     pub vm_pgoff: c_ulong,
@@ -51,15 +52,17 @@ impl VmAreaStruct {
 pub struct VmFault {
     pub vma: *mut VmAreaStruct,
     pub gfp_mask: u32,
+    #[cfg(target_pointer_width = "64")]
     _gfp_pad: u32,
     pub pgoff: c_ulong,
     pub address: c_ulong,
     pub real_address: c_ulong,
     pub flags: u32,
+    #[cfg(target_pointer_width = "64")]
     _flags_pad: u32,
     _pmd: *mut c_void,
     _pud: *mut c_void,
-    _orig_pte_or_pmd: u64,
+    _orig_pte_or_pmd: c_ulong,
     _cow_page: *mut c_void,
     _page: *mut c_void,
     _pte: *mut c_void,
@@ -135,7 +138,9 @@ pub const VM_SHARED: c_ulong = 1 << 3;
 const PTE_PRESENT: c_ulong = 1 << 0;
 const PTE_RW: c_ulong = 1 << 1;
 const PTE_USER: c_ulong = 1 << 2;
-const PTE_NX: c_ulong = 1 << 63;
+// This is a shim protection token, not a hardware descriptor. Reserve the
+// native word high bit so the token also fits the ARM32 C ABI.
+const PTE_NX: c_ulong = 1 << (c_ulong::BITS - 1);
 
 /// Linux `vm_get_page_prot(vm_flags)` (`protection_map[]` on x86_64). A
 /// private writable mapping is copy-on-write and therefore read-only in its
@@ -249,14 +254,19 @@ pub unsafe fn vm_flags_clear(vma: *mut VmAreaStruct, flags: c_ulong) {
 
 const _: [(); 192] = [(); core::mem::size_of::<VmAreaStruct>()];
 const _: [(); 64] = [(); core::mem::align_of::<VmAreaStruct>()];
-const _: [(); 40] = [(); core::mem::offset_of!(VmAreaStruct, vm_lock_seq)];
-const _: [(); 80] = [(); core::mem::offset_of!(VmAreaStruct, vm_pgoff)];
-const _: [(); 88] = [(); core::mem::offset_of!(VmAreaStruct, vm_file)];
-const _: [(); 96] = [(); core::mem::offset_of!(VmAreaStruct, vm_private_data)];
-const _: [(); 112] = [(); core::mem::offset_of!(VmAreaStruct, _vm_policy)];
-const _: [(); 112] = [(); core::mem::size_of::<VmFault>()];
+const _: [(); crate::config::abi_layout(40, 20)] =
+    [(); core::mem::offset_of!(VmAreaStruct, vm_lock_seq)];
+const _: [(); crate::config::abi_layout(80, 40)] =
+    [(); core::mem::offset_of!(VmAreaStruct, vm_pgoff)];
+const _: [(); crate::config::abi_layout(88, 44)] =
+    [(); core::mem::offset_of!(VmAreaStruct, vm_file)];
+const _: [(); crate::config::abi_layout(96, 48)] =
+    [(); core::mem::offset_of!(VmAreaStruct, vm_private_data)];
+const _: [(); crate::config::abi_layout(112, 56)] =
+    [(); core::mem::offset_of!(VmAreaStruct, _vm_policy)];
+const _: [(); crate::config::abi_layout(112, 56)] = [(); core::mem::size_of::<VmFault>()];
 const _: [(); 0] = [(); core::mem::offset_of!(VmFault, vma)];
-const _: [(); 24] = [(); core::mem::offset_of!(VmFault, address)];
+const _: [(); crate::config::abi_layout(24, 12)] = [(); core::mem::offset_of!(VmFault, address)];
 
 /// Linux 7.2.3 `vm_operations_struct` callback table for the reference target.
 /// The target's `auto.conf` has CONFIG_NUMA=y and CONFIG_USERFAULTFD=y, while

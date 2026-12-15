@@ -254,6 +254,7 @@ unsafe impl Send for File {}
 pub struct FileOperations {
     pub owner: *mut c_void,
     pub fop_flags: u32,
+    #[cfg(target_pointer_width = "64")]
     pub _pad: u32,
     pub _llseek: *const c_void,
     pub _read: *const c_void,
@@ -274,10 +275,10 @@ pub struct FileOperations {
     pub release: Option<unsafe extern "C" fn(*mut Inode, *mut File) -> c_int>,
 }
 
-const _: [(); 120] = [(); offset_of!(FileOperations, release)];
-const _: [(); 72] = [(); offset_of!(FileOperations, poll)];
-const _: [(); 80] = [(); offset_of!(FileOperations, unlocked_ioctl)];
-const _: [(); 128] = [(); size_of::<FileOperations>()];
+const _: [(); crate::config::abi_layout(120, 60)] = [(); offset_of!(FileOperations, release)];
+const _: [(); crate::config::abi_layout(72, 36)] = [(); offset_of!(FileOperations, poll)];
+const _: [(); crate::config::abi_layout(80, 40)] = [(); offset_of!(FileOperations, unlocked_ioctl)];
+const _: [(); crate::config::abi_layout(128, 64)] = [(); size_of::<FileOperations>()];
 
 impl FileOperations {
     /// A file table with every operation absent. Tables that define one
@@ -286,6 +287,7 @@ impl FileOperations {
         Self {
             owner: core::ptr::null_mut(),
             fop_flags: 0,
+            #[cfg(target_pointer_width = "64")]
             _pad: 0,
             _llseek: core::ptr::null(),
             _read: core::ptr::null(),
@@ -362,10 +364,10 @@ pub struct VfsMount {
 }
 
 const _: [(); 8] = [(); offset_of!(File, f_op)];
-const _: [(); 16] = [(); offset_of!(File, f_mapping)];
-const _: [(); 40] = [(); offset_of!(File, f_flags)];
-const _: [(); 48] = [(); offset_of!(FileOperations, write_iter)];
-const _: [(); 128] = [(); size_of::<FolioBatch>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); offset_of!(File, f_mapping)];
+const _: [(); crate::config::abi_layout(40, 24)] = [(); offset_of!(File, f_flags)];
+const _: [(); crate::config::abi_layout(48, 24)] = [(); offset_of!(FileOperations, write_iter)];
+const _: [(); crate::config::abi_layout(128, 68)] = [(); size_of::<FolioBatch>()];
 
 static FILE_OPERATIONS: FileOperations = FileOperations {
     write_iter: Some(shmem_write_iter),
@@ -1539,6 +1541,7 @@ pub unsafe fn shmem_read_folio_gfp(
     }
     // SAFETY: `inode` is non-null; reading atomic `size`.
     let size = unsafe { (*inode).size.load(Ordering::Acquire) };
+    let index = crate::config::ulong_to_u64(index);
     let Some(page_start) = index.checked_mul(PAGE_SIZE as u64) else {
         return err_ptr(-EFBIG);
     };

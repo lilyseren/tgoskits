@@ -631,7 +631,11 @@ impl Subscriber for IntervalSubscriber {
     fn seq(&self) -> u64 {
         // SAFETY: `self.notifier` points to an active, aligned `MmuIntervalNotifier` whose
         // `invalidate_seq` is read with volatile semantics to sample sequence updates concurrently.
-        unsafe { ptr::addr_of!((*self.notifier).invalidate_seq).read_volatile() }
+        unsafe {
+            crate::config::ulong_to_u64(
+                ptr::addr_of!((*self.notifier).invalidate_seq).read_volatile(),
+            )
+        }
     }
 
     fn set_seq(&self, seq: u64) {
@@ -735,10 +739,10 @@ pub unsafe extern "C" fn unmap_mapping_range(
                 continue;
             }
 
-            let file_start = area.vm_pgoff.saturating_mul(page_size);
+            let file_start = crate::config::ulong_to_u64(area.vm_pgoff).saturating_mul(page_size);
             let address_start = area.vm_start;
             let vma_len = area.vm_end.saturating_sub(area.vm_start);
-            let file_end = file_start.saturating_add(vma_len);
+            let file_end = file_start.saturating_add(crate::config::ulong_to_u64(vma_len));
             let first = core::cmp::max(file_start, hole_start);
             let last = core::cmp::min(file_end, hole_end);
             if first >= last {
@@ -747,7 +751,8 @@ pub unsafe extern "C" fn unmap_mapping_range(
 
             let first_page = first / page_size * page_size;
             let last_page = last.saturating_add(page_size - 1) / page_size * page_size;
-            let address = address_start.saturating_add(first_page.saturating_sub(file_start));
+            let address = crate::config::ulong_to_u64(address_start)
+                .saturating_add(first_page.saturating_sub(file_start));
             let length = last_page.saturating_sub(first_page) as usize;
             // SAFETY: `mm` is valid, `mmap_read_lock` is held, and address/length specify a page-aligned subrange of the VMA.
             unsafe { zap_range(mm, address as usize, length) };

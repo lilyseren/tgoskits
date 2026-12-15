@@ -38,7 +38,7 @@ pub struct DmaResvIter {
     is_restarted: bool,
 }
 
-const _: [(); 48] = [(); size_of::<DmaResvIter>()];
+const _: [(); crate::config::abi_layout(48, 32)] = [(); size_of::<DmaResvIter>()];
 
 impl DmaResvIter {
     fn new(resv: *mut DmaResv, usage: u32) -> Self {

@@ -52,14 +52,22 @@ pub use crate::{
     shmem::trylock_page,
 };
 
-const _: [(); 24] = [(); core::mem::size_of::<MmuIntervalNotifierOps>()];
-const _: [(); 88] = [(); core::mem::size_of::<MmuIntervalNotifier>()];
-const _: [(); 80] = [(); core::mem::offset_of!(MmuIntervalNotifier, invalidate_seq)];
+const _: [(); crate::config::abi_layout(24, 12)] =
+    [(); core::mem::size_of::<MmuIntervalNotifierOps>()];
+const _: [(); crate::config::abi_layout(88, 44)] =
+    [(); core::mem::size_of::<MmuIntervalNotifier>()];
+const _: [(); crate::config::abi_layout(80, 40)] =
+    [(); core::mem::offset_of!(MmuIntervalNotifier, invalidate_seq)];
 
-const _: [(); 48] = [(); core::mem::size_of::<IntervalTreeNode>()];
-const _: [(); 88] = [(); core::mem::size_of::<MmuIntervalNotifier>()];
-const _: [(); 8] = [(); core::mem::align_of::<MmuIntervalNotifier>()];
-const _: [(); 48] = [(); core::mem::offset_of!(MmuIntervalNotifier, ops)];
-const _: [(); 56] = [(); core::mem::offset_of!(MmuIntervalNotifier, mm)];
-const _: [(); 64] = [(); core::mem::offset_of!(MmuIntervalNotifier, deferred_item)];
-const _: [(); 80] = [(); core::mem::offset_of!(MmuIntervalNotifier, invalidate_seq)];
+const _: [(); crate::config::abi_layout(48, 24)] = [(); core::mem::size_of::<IntervalTreeNode>()];
+const _: [(); crate::config::abi_layout(88, 44)] =
+    [(); core::mem::size_of::<MmuIntervalNotifier>()];
+const _: [(); crate::config::abi_layout(8, 4)] = [(); core::mem::align_of::<MmuIntervalNotifier>()];
+const _: [(); crate::config::abi_layout(48, 24)] =
+    [(); core::mem::offset_of!(MmuIntervalNotifier, ops)];
+const _: [(); crate::config::abi_layout(56, 28)] =
+    [(); core::mem::offset_of!(MmuIntervalNotifier, mm)];
+const _: [(); crate::config::abi_layout(64, 32)] =
+    [(); core::mem::offset_of!(MmuIntervalNotifier, deferred_item)];
+const _: [(); crate::config::abi_layout(80, 40)] =
+    [(); core::mem::offset_of!(MmuIntervalNotifier, invalidate_seq)];

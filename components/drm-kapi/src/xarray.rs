@@ -128,13 +128,13 @@ pub fn xa_unlock_irq<T>(array: &mut T) {
     unsafe { spin_unlock_irq(&mut (*header(array)).xa_lock) }
 }
 
-pub fn xa_lock_irqsave<T>(array: &mut T, flags: &mut u64) {
+pub fn xa_lock_irqsave<T>(array: &mut T, flags: &mut c_ulong) {
     // SAFETY: `array` is an exclusive reference whose memory begins with `XArrayHeader`,
     // containing an aligned, initialized `xa_lock`.
     unsafe { spin_lock_irqsave(&mut (*header(array)).xa_lock, flags) }
 }
 
-pub fn xa_unlock_irqrestore<T>(array: &mut T, flags: u64) {
+pub fn xa_unlock_irqrestore<T>(array: &mut T, flags: c_ulong) {
     // SAFETY: `array` is an exclusive reference whose memory begins with `XArrayHeader`,
     // containing an aligned, initialized `xa_lock`.
     unsafe { spin_unlock_irqrestore(&mut (*header(array)).xa_lock, flags) }
@@ -183,7 +183,7 @@ pub fn __xa_erase<T, V>(array: &mut T, index: u32) -> *mut V {
 }
 
 pub fn xa_erase_irq<T, V>(array: &mut T, index: u32) -> *mut V {
-    let mut flags = 0u64;
+    let mut flags = 0 as core::ffi::c_ulong;
     xa_lock_irqsave(array, &mut flags);
     let entry = __xa_erase(array, index);
     xa_unlock_irqrestore(array, flags);
@@ -206,7 +206,7 @@ pub fn xa_alloc_cyclic_irq<T, V>(
     if limit.min > limit.max {
         return -22;
     }
-    let mut flags = 0u64;
+    let mut flags = 0 as core::ffi::c_ulong;
     xa_lock_irqsave(array, &mut flags);
     // SAFETY: `array` is an exclusive reference under spinlock protection.
     // `entries(array, true)` guarantees an allocated `XaEntries` map is returned and exclusively accessed.
@@ -381,7 +381,7 @@ unsafe fn with_xa_lock<R>(xa: *mut XArray, f: impl FnOnce() -> R) -> R {
     // SAFETY: Per function safety contract, `xa` points to a live, aligned `XArray`.
     let array = unsafe { &mut *xa };
     if array.xa_flags & XA_FLAGS_LOCK_IRQ != 0 {
-        let mut flags = 0u64;
+        let mut flags = 0 as core::ffi::c_ulong;
         xa_lock_irqsave(array, &mut flags);
         let result = f();
         xa_unlock_irqrestore(array, flags);
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn xa_store(
     _gfp: u32,
 ) -> *mut c_void {
     assert!(!xa.is_null());
-    if index > u64::from(u32::MAX) {
+    if index > c_ulong::from(u32::MAX) {
         return xa_err(-crate::config::EINVAL);
     }
     // SAFETY: `xa` is checked non-null and valid per function contract; `with_xa_lock` synchronizes
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn xa_store(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xa_erase(xa: *mut XArray, index: c_ulong) -> *mut c_void {
     assert!(!xa.is_null());
-    if index > u64::from(u32::MAX) {
+    if index > c_ulong::from(u32::MAX) {
         return core::ptr::null_mut();
     }
     // SAFETY: `xa` is non-null and valid per contract; `with_xa_lock` synchronizes access.
@@ -449,12 +449,12 @@ unsafe fn xa_find_from(
     index: *mut c_ulong,
     max: c_ulong,
     filter: u32,
-    start: u64,
+    start: c_ulong,
 ) -> *mut c_void {
-    if filter != XA_PRESENT || start > max || start > u64::from(u32::MAX) {
+    if filter != XA_PRESENT || start > max || start > c_ulong::from(u32::MAX) {
         return core::ptr::null_mut();
     }
-    let last = max.min(u64::from(u32::MAX)) as u32;
+    let last = max.min(c_ulong::from(u32::MAX)) as u32;
     let first = start as u32;
     // SAFETY: `xa` and `index` are valid per safety contract; locked iteration over
     // entries map does not mutate keys, and writes match to `*index`.

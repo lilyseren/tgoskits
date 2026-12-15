@@ -52,7 +52,7 @@ pub unsafe fn work_pending(work: *const WorkStruct) -> bool {
     // SAFETY: Caller guarantees `work` points to a live, properly aligned `WorkStruct`
     // whose `data` field is initialized and remains allocated during this read.
     let data = unsafe { ptr::read_volatile(ptr::addr_of!((*work).data)) };
-    data & (1u64 << WORK_STRUCT_PENDING_BIT) != 0
+    data & ((1 as core::ffi::c_ulong) << WORK_STRUCT_PENDING_BIT) != 0
 }
 
 const WORKER_UNINITIALIZED: u8 = 0;
@@ -66,21 +66,23 @@ const WORK_PENDING: usize = 1 << 0;
 const WORK_DATA_INIT: usize = ((1usize << 31) - 1) << 21;
 
 const _: [(); core::mem::size_of::<usize>()] = [(); core::mem::size_of::<core::ffi::c_ulong>()];
-const _: [(); 32] = [(); core::mem::size_of::<WorkStruct>()];
-const _: [(); 8] = [(); core::mem::align_of::<WorkStruct>()];
+const _: [(); crate::config::abi_layout(32, 16)] = [(); core::mem::size_of::<WorkStruct>()];
+const _: [(); crate::config::abi_layout(8, 4)] = [(); core::mem::align_of::<WorkStruct>()];
 const _: [(); 0] = [(); core::mem::offset_of!(WorkStruct, data)];
-const _: [(); 8] = [(); core::mem::offset_of!(WorkStruct, entry)];
-const _: [(); 24] = [(); core::mem::offset_of!(WorkStruct, function)];
-const _: [(); 40] = [(); core::mem::size_of::<TimerList>()];
-const _: [(); 8] = [(); core::mem::align_of::<TimerList>()];
+const _: [(); crate::config::abi_layout(8, 4)] = [(); core::mem::offset_of!(WorkStruct, entry)];
+const _: [(); crate::config::abi_layout(24, 12)] =
+    [(); core::mem::offset_of!(WorkStruct, function)];
+const _: [(); crate::config::abi_layout(40, 20)] = [(); core::mem::size_of::<TimerList>()];
+const _: [(); crate::config::abi_layout(8, 4)] = [(); core::mem::align_of::<TimerList>()];
 const _: [(); 0] = [(); core::mem::offset_of!(TimerList, entry)];
-const _: [(); 16] = [(); core::mem::offset_of!(TimerList, expires)];
-const _: [(); 24] = [(); core::mem::offset_of!(TimerList, function)];
-const _: [(); 32] = [(); core::mem::offset_of!(TimerList, flags)];
-const _: [(); 88] = [(); core::mem::size_of::<DelayedWork>()];
-const _: [(); 32] = [(); core::mem::offset_of!(DelayedWork, timer)];
-const _: [(); 72] = [(); core::mem::offset_of!(DelayedWork, workqueue)];
-const _: [(); 80] = [(); core::mem::offset_of!(DelayedWork, cpu)];
+const _: [(); crate::config::abi_layout(16, 8)] = [(); core::mem::offset_of!(TimerList, expires)];
+const _: [(); crate::config::abi_layout(24, 12)] = [(); core::mem::offset_of!(TimerList, function)];
+const _: [(); crate::config::abi_layout(32, 16)] = [(); core::mem::offset_of!(TimerList, flags)];
+const _: [(); crate::config::abi_layout(88, 44)] = [(); core::mem::size_of::<DelayedWork>()];
+const _: [(); crate::config::abi_layout(32, 16)] = [(); core::mem::offset_of!(DelayedWork, timer)];
+const _: [(); crate::config::abi_layout(72, 36)] =
+    [(); core::mem::offset_of!(DelayedWork, workqueue)];
+const _: [(); crate::config::abi_layout(80, 40)] = [(); core::mem::offset_of!(DelayedWork, cpu)];
 
 /// Linux `WQ_MAX_ACTIVE` and `WQ_DFL_ACTIVE` (include/linux/workqueue.h).
 const WQ_MAX_ACTIVE: u32 = 2048;

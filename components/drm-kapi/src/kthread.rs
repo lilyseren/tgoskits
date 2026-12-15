@@ -37,11 +37,11 @@ pub struct KthreadWork {
     canceling: c_int,
 }
 
-const _: [(); 40] = [(); size_of::<KthreadWork>()];
+const _: [(); crate::config::abi_layout(40, 20)] = [(); size_of::<KthreadWork>()];
 const _: [(); 0] = [(); offset_of!(KthreadWork, node)];
-const _: [(); 16] = [(); offset_of!(KthreadWork, func)];
-const _: [(); 24] = [(); offset_of!(KthreadWork, worker)];
-const _: [(); 32] = [(); offset_of!(KthreadWork, canceling)];
+const _: [(); crate::config::abi_layout(16, 8)] = [(); offset_of!(KthreadWork, func)];
+const _: [(); crate::config::abi_layout(24, 12)] = [(); offset_of!(KthreadWork, worker)];
+const _: [(); crate::config::abi_layout(32, 16)] = [(); offset_of!(KthreadWork, canceling)];
 
 /// Opaque worker handle. Its Rust state is private; only this module accesses
 /// queue metadata, and every such access is protected by `KTHREAD_LOCK`.

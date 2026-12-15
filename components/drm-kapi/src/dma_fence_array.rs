@@ -448,7 +448,9 @@ unsafe extern "C" fn array_set_deadline(fence: *mut DmaFence, deadline: i64) {
     }
 }
 
-const _: [(); 32] = [(); core::mem::size_of::<DmaFenceArrayCallback>()];
-const _: [(); 112] = [(); core::mem::size_of::<DmaFenceArray>()];
-const _: [(); 80] = [(); core::mem::offset_of!(DmaFenceArray, work)];
-const _: [(); 112] = [(); core::mem::offset_of!(DmaFenceArray, callbacks)];
+const _: [(); crate::config::abi_layout(32, 16)] =
+    [(); core::mem::size_of::<DmaFenceArrayCallback>()];
+const _: [(); crate::config::abi_layout(112, 88)] = [(); core::mem::size_of::<DmaFenceArray>()];
+const _: [(); crate::config::abi_layout(80, 64)] = [(); core::mem::offset_of!(DmaFenceArray, work)];
+const _: [(); crate::config::abi_layout(112, 88)] =
+    [(); core::mem::offset_of!(DmaFenceArray, callbacks)];

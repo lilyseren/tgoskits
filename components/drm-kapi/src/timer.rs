@@ -245,8 +245,8 @@ fn notify_timer_worker() {
     crate::wait::wake_all();
 }
 
-fn time_before(left: u64, right: u64) -> bool {
-    (left.wrapping_sub(right) as i64) < 0
+fn time_before(left: c_ulong, right: c_ulong) -> bool {
+    (left.wrapping_sub(right) as core::ffi::c_long) < 0
 }
 
 fn timer_worker_name() -> Result<String, TimerExecutorError> {
@@ -502,7 +502,10 @@ pub unsafe fn timer_expired<T: TimerListPtr>(timer: T) -> bool {
     let pending = unsafe { !(*timer).entry.pprev.is_null() };
     let active = TIMER_ACTIVE.load(Ordering::Acquire) == timer;
     // SAFETY: `timer` is non-null, valid, and queue lock protects reading `expires`.
-    (pending || active) && !time_before(crate::primitives::jiffies(), unsafe { (*timer).expires })
+    (pending || active)
+        && !time_before(crate::primitives::jiffies() as c_ulong, unsafe {
+            (*timer).expires
+        })
 }
 
 /// Linux 7.2.3 source spelling for non-synchronous timer deletion.
@@ -542,7 +545,7 @@ fn timer_worker() {
             } else {
                 // SAFETY: `timer` is non-null, obtained from `queue.earliest()` while holding the queue lock.
                 let expires = unsafe { (*timer).expires };
-                if !time_before(crate::primitives::jiffies(), expires) {
+                if !time_before(crate::primitives::jiffies() as c_ulong, expires) {
                     // SAFETY: `timer` is a valid queued timer and the queue lock is held.
                     let _ = unsafe { queue.remove(timer) };
                     assert!(
@@ -586,10 +589,10 @@ fn timer_worker() {
             continue;
         }
 
-        let now = crate::primitives::jiffies();
-        if time_before(now, expires) {
-            let remaining_ticks = expires.wrapping_sub(now);
-            let hz = crate::config::CONFIG_HZ as u64;
+        let now = crate::primitives::jiffies() as c_ulong;
+        if time_before(now as c_ulong, expires) {
+            let remaining_ticks = expires.wrapping_sub(now as c_ulong);
+            let hz = crate::config::CONFIG_HZ as c_ulong;
             let target_tick = now as u128 + remaining_ticks as u128;
             let target_ns = (target_tick * NANOS_PER_SECOND as u128).div_ceil(hz as u128);
             let now_ns = clock::now_ns() as u128;
@@ -938,12 +941,12 @@ pub unsafe extern "C" fn timer_shutdown_sync(timer: *mut TimerList) -> i32 {
 
 /// Linux `round_jiffies_common()` for CPU 0 with `force_up` semantics: round
 /// `j` up to the next whole second when it is still in the future.
-fn round_jiffies_up_abs(j: u64) -> u64 {
-    let hz = crate::config::CONFIG_HZ as u64;
-    let now = crate::primitives::jiffies();
+fn round_jiffies_up_abs(j: c_ulong) -> c_ulong {
+    let hz = crate::config::CONFIG_HZ as c_ulong;
+    let now = crate::primitives::jiffies() as c_ulong;
     let rem = j % hz;
     let rounded = j - rem + hz;
-    if (now.wrapping_sub(rounded) as i64) < 0 {
+    if (now.wrapping_sub(rounded) as core::ffi::c_long) < 0 {
         rounded
     } else {
         j
@@ -959,7 +962,7 @@ pub extern "C" fn round_jiffies_up(j: c_ulong) -> c_ulong {
 /// Linux `round_jiffies_up_relative()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn round_jiffies_up_relative(j: c_ulong) -> c_ulong {
-    let now = crate::primitives::jiffies();
+    let now = crate::primitives::jiffies() as c_ulong;
     round_jiffies_up_abs(now.wrapping_add(j)).wrapping_sub(now) as c_ulong
 }
 

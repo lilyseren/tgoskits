@@ -26,8 +26,8 @@ pub struct Idr {
     pub idr_base: u32,
     pub idr_next: u32,
 }
-const _: [(); 24] = [(); core::mem::size_of::<Idr>()];
-const _: [(); 16] = [(); core::mem::offset_of!(Idr, idr_base)];
+const _: [(); crate::config::abi_layout(24, 20)] = [(); core::mem::size_of::<Idr>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::offset_of!(Idr, idr_base)];
 
 /// Linux `struct ida` embeds one `struct xarray` as its complete ABI.
 #[repr(C)]
@@ -35,7 +35,7 @@ pub struct Ida {
     pub xa: XArray,
 }
 
-const _: [(); 16] = [(); core::mem::size_of::<Ida>()];
+const _: [(); crate::config::abi_layout(16, 12)] = [(); core::mem::size_of::<Ida>()];
 const _: [(); 0] = [(); core::mem::offset_of!(Ida, xa)];
 
 pub fn ida_init(ida: &mut Ida) {
@@ -59,7 +59,7 @@ pub fn ida_alloc_range(ida: &mut Ida, min: u32, max: u32, gfp: u32) -> i32 {
     if gfp & GFP_ATOMIC != 0 && gfp & GFP_KERNEL == 0 {
         return -12;
     }
-    let mut flags = 0u64;
+    let mut flags = 0 as core::ffi::c_ulong;
     xarray::xa_lock_irqsave(&mut ida.xa, &mut flags);
     let result = (min..=max).find(|id| xarray::xa_load::<_, u8>(&mut ida.xa, *id).is_null());
     let status = if let Some(id) = result {
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn radix_tree_next_chunk(
         return core::ptr::null_mut();
     }
     // SAFETY: `iter` is non-null and valid per caller safety contract.
-    let start = unsafe { (*iter).next_index };
+    let start = crate::config::ulong_to_u64(unsafe { (*iter).next_index });
     // A zero next_index after the first chunk marks the end of iteration.
     // SAFETY: `iter` is non-null and valid per caller safety contract.
     if start == 0 && unsafe { (*iter).index } != 0 {
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn radix_tree_iter_delete(
     let index = unsafe { (*iter).index };
     // SAFETY: `root` is valid and locked; retrieves exclusive access to the tree slots.
     let slots = unsafe { radix_slots_mut(root) };
-    if let Some(mut storage) = slots.slots.remove(&index) {
+    if let Some(mut storage) = slots.slots.remove(&crate::config::ulong_to_u64(index)) {
         *storage = core::ptr::null_mut();
         if !slot.is_null() {
             // SAFETY: `slot` is verified non-null and points to a writable slot per contract.
@@ -592,6 +592,7 @@ pub unsafe extern "C" fn idr_find(idr: *const Idr, id: c_ulong) -> *mut c_void {
     }
     let _guard = RADIX_SLOTS_LOCK.lock();
     // SAFETY: `idr` is verified non-null and valid per caller contract.
+    let id = crate::config::ulong_to_u64(id);
     let base = unsafe { (*idr).idr_base } as u64;
     if id < base {
         return core::ptr::null_mut();

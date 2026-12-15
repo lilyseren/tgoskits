@@ -8,7 +8,7 @@ pub const CONFIG_PM: bool = true;
 pub const CONFIG_LOCKDEP: bool = false;
 pub const CONFIG_DEBUG_MUTEXES: bool = false;
 pub const CONFIG_PREEMPT_RT: bool = false;
-pub const BITS_PER_LONG: u32 = 64;
+pub const BITS_PER_LONG: u32 = core::ffi::c_ulong::BITS;
 pub const CONFIG_HZ: u32 = 100;
 pub const HZ: u32 = CONFIG_HZ;
 pub const GFP_KERNEL: u32 = 0x0cc0;
@@ -70,4 +70,36 @@ pub fn ptr_err_or_zero<T>(pointer: *const T) -> i32 {
 }
 pub fn err_ptr<T>(error: i32) -> *mut T {
     error as isize as usize as *mut T
+}
+
+/// Layout of the shim records for LP64 or ARM EABI (64-bit integer alignment 8).
+pub(crate) const fn abi_layout(lp64: usize, arm_eabi: usize) -> usize {
+    if cfg!(all(target_arch = "arm", target_pointer_width = "32")) {
+        arm_eabi
+    } else {
+        lp64
+    }
+}
+
+/// Widens a native C unsigned long while keeping LP64 builds conversion-free.
+pub(crate) const fn ulong_to_u64(value: core::ffi::c_ulong) -> u64 {
+    #[cfg(any(target_pointer_width = "32", target_os = "windows"))]
+    {
+        value as u64
+    }
+    #[cfg(all(target_pointer_width = "64", not(target_os = "windows")))]
+    {
+        value
+    }
+}
+/// Widens a native C long with signed semantics.
+pub(crate) const fn long_to_i64(value: core::ffi::c_long) -> i64 {
+    #[cfg(any(target_pointer_width = "32", target_os = "windows"))]
+    {
+        value as i64
+    }
+    #[cfg(all(target_pointer_width = "64", not(target_os = "windows")))]
+    {
+        value
+    }
 }

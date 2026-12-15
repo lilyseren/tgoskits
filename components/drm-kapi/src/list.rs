@@ -219,8 +219,8 @@ pub unsafe fn list_del(entry: *mut ListHead) {
     // `__list_del` and writes Linux debug poison values to `next` and `prev`.
     unsafe {
         __list_del((*entry).prev, (*entry).next);
-        (*entry).next = 0xdead_0000_0000_0100usize as *mut ListHead;
-        (*entry).prev = 0xdead_0000_0000_0122usize as *mut ListHead;
+        (*entry).next = (0xdead_0000_0000_0100u64 as usize) as *mut ListHead;
+        (*entry).prev = (0xdead_0000_0000_0122u64 as usize) as *mut ListHead;
     }
 }
 
@@ -408,7 +408,7 @@ pub unsafe fn list_del_rcu(entry: *mut ListHead) {
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         (*prev).next = next;
         (*next).prev = prev;
-        (*entry).prev = 0xdead_0000_0000_0122usize as *mut ListHead;
+        (*entry).prev = (0xdead_0000_0000_0122u64 as usize) as *mut ListHead;
     }
 }
 
