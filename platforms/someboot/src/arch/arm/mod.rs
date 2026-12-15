@@ -10,7 +10,7 @@ pub use pte::Entry;
 use crate::{ArchTrait, SystimerArch, mem::PageTableInfo};
 
 pub struct Arch;
-/// Physical register base of the SP804 selected by the boot clock owner.
+/// Physical register base of the timer selected by the boot clock owner.
 pub fn clock_event_device_paddr() -> usize {
     Arch::virt_to_phys(clock::mmio_base() as *const u8)
 }
@@ -23,7 +23,19 @@ pub(crate) mod irq {
     }
 }
 pub struct Console;
-impl crate::console::ArchConsoleOps for Console {}
+impl crate::console::ArchConsoleOps for Console {
+    fn init() -> bool {
+        if crate::console::luma_framebuffer::initialize() {
+            crate::console::set_platform_output();
+            true
+        } else {
+            false
+        }
+    }
+    fn write_bytes(bytes: &[u8]) -> usize {
+        crate::console::luma_framebuffer::write_bytes(bytes)
+    }
+}
 impl ArchTrait for Arch {
     type P = pte::Generic;
     type Console = Console;

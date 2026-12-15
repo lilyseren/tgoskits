@@ -1,11 +1,11 @@
-# Experimental compile path. Not yet a bootable StarryOS platform or rootfs recipe.
+# Old 3DS FIRM direct-boot configuration; physical startup requires board confirmation.
 target = "armv6k-none-eabi"
 max_cpu_num = 1
 features = []
 log = "Debug"
 
 [env]
-SOMEBOOT_ARM_KERNEL_LOAD_PADDR = "0x23f00000"
+SOMEBOOT_ARM_KERNEL_LOAD_PADDR = "0x21000000"
 SOMEBOOT_ARM_KERNEL_LOAD_VADDR = "0xc0000000"
 
 [runtime]

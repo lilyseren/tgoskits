@@ -14,6 +14,7 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--board', choices=['realview-eb', 'realview-eb-mpcore'], default='realview-eb')
 p.add_argument('--elf', type=Path, default=root / 'target/armv6k-none-eabi/release/starryos')
 p.add_argument('--workdir', type=Path, default=root / 'target/qemu-armv6k-realview')
 p.add_argument('--uart-log', type=Path)
@@ -66,7 +67,7 @@ load, end = seg[3], seg[3] + seg[5]
 if not (0x100000 <= load < end <= 0x08000000 and seg[2] <= h[4] < seg[2] + seg[5]):
     raise SystemExit('ELF does not fit the RealView EB RAM/load configuration')
 entry = load + h[4] - seg[2]
-subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(work / 'board.dtb'), str(root / 'os/StarryOS/configs/board/qemu-realview-eb-armv6k.dts')], check=True)
+subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(work / 'board.dtb'), str(root / f'os/StarryOS/configs/board/qemu-{a.board}-armv6k.dts')], check=True)
 initrd_address = 0x06000000
 if a.initrd:
     a.initrd = a.initrd.resolve()
@@ -83,7 +84,7 @@ if uart.exists() and uart.stat().st_size:
     while (work / f'previous-uart-{i}.log').exists():
         i += 1
     uart.rename(work / f'previous-uart-{i}.log')
-args = ['qemu-system-arm', '-M', 'realview-eb', '-cpu', 'arm11mpcore', '-smp', '1', '-m', '128M', '-display', 'none', '-serial', f'file:{uart}', '-monitor', f'unix:{work}/monitor.sock,server=on,wait=off', '-audiodev', 'none,id=none', '-global', 'pl041.audiodev=none', '-nic', 'none', '-no-reboot', '-no-shutdown', '-device', f'loader,file={work}/starry.bin,addr={load:#x},force-raw=on', '-device', f'loader,file={work}/board.dtb,addr=0x10000,force-raw=on', '-device', f'loader,file={work}/handoff.elf,cpu-num=0']
+args = ['qemu-system-arm', '-M', a.board, '-cpu', 'arm11mpcore', '-smp', '1', '-m', '128M', '-display', 'none', '-serial', f'file:{uart}', '-monitor', f'unix:{work}/monitor.sock,server=on,wait=off', '-audiodev', 'none,id=none', '-global', 'pl041.audiodev=none', '-nic', 'none', '-no-reboot', '-no-shutdown', '-device', f'loader,file={work}/starry.bin,addr={load:#x},force-raw=on', '-device', f'loader,file={work}/board.dtb,addr=0x10000,force-raw=on', '-device', f'loader,file={work}/handoff.elf,cpu-num=0']
 if a.initrd:
     args += ['-device', f'loader,file={a.initrd},addr={initrd_address:#x},force-raw=on']
 if a.gdb_port:

@@ -199,3 +199,43 @@ Evidence does not cover init exit/reaping, libc/TLS/signal support, arbitrary
 applications, non-yielding preemption, broad FP coverage or physical 3DS boot.
 The next board milestone is FIRM transport, truthful 3DS RAM/console resources
 and an actual 3DS timer backend rather than SP804.
+
+
+## Old 3DS original-kernel FIRM resources
+
+The Old 3DS config places the original kernel at PA 21000000 and VA c0000000.
+Its board DTS, not the CPU backend, owns FCRAM, GIC, private timer/watchdog and
+Luma framebuffer resources. scripts/package-old3ds-starry.py consumes the
+original xtask ELF, validates its PT_LOAD including BSS, and packages transport
+shims/FDT/optional initramfs/mailbox. It rejects overlap with Luma's staging
+buffer at 20001000 and checks all four section hashes. Never package the old
+standalone diagnostic kernel as Starry.
+
+MPCore timer selection requires arm,arm11mp-twd-timer and an explicit
+tgos,watchdog-clocksource phandle to its adjacent arm,arm11mp-twd-wdt node.
+The boot owner switches the watchdog to timer mode (both disable magic writes,
+then MODE readback) before enabling it as a periodic, IRQ-masked clocksource.
+The private timer supplies one-shot events through the original GIC/IRQ domain.
+Both devices remain exclusively owned by the boot/runtime clock; no watchdog
+reset service may bind concurrently. The 32-bit source must be read before a
+full wrap (about 32 seconds on 3DS); original 10ms scheduler events do this.
+Only one CPU with caches off and a fixed clock is supported.
+
+A separate realview-eb-mpcore DTS exercises the same MPCore device path using
+its own GIC/timer addresses and QEMU's 100MHz model. The polling UART profile
+does not claim external cascaded IRQ support. Use the original QEMU launcher
+with --board realview-eb-mpcore, not 3DS physical addresses.
+
+The ARM platform console uses only the FDT-described Luma mailbox and VRAM,
+validates all top-screen buffers, renders rotated RGB8 and transfers output
+through the existing BootConsole/FirmwareConsole owner. It is output-only;
+no keyboard/SD/GPU acceleration or shell is implied. Independent design/unsafe
+review and physical 3DS execution remain required evidence for upstream support.
+See docs/design/old3ds-arm32-boot.md.
+
+Actual local evidence for this board step: original xtask ARM build passed for
+RealView and Old 3DS; someboot/somehal xtask Clippy passed all 28 selected
+checks (existing target matrix; ARM Rust is covered by the actual ARM build).
+The original Starry image on realview-eb-mpcore enters ELF32 /init and repeatedly
+completes write/nanosleep, including beyond the clocksource wrap interval.
+The first FIRM is packaged and section/hash-validated, not physically booted.

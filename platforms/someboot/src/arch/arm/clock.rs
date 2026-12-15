@@ -1,8 +1,14 @@
-//! FDT-discovered SP804 dual timer. No machine addresses live in this driver.
+//! FDT-discovered SP804 or ARM11 MPCore timers; board resources stay in FDT.
 use crate::{ArchTrait, boot_cell::BootCell, irq::IrqId};
+#[derive(Clone, Copy)]
+enum TimerKind {
+    Sp804,
+    Mpcore,
+}
 #[derive(Clone, Copy)]
 struct Clock {
     base: usize,
+    kind: TimerKind,
     frequency: usize,
     irq: usize,
 }
@@ -26,19 +32,48 @@ pub(super) fn initialize() {
     assert!(!ax_cpu::interrupt::irqs_enabled());
     let fdt = crate::fdt::fdt_base().expect("ARM32 clock requires FDT");
     let found = crate::fdt::resource::find_enabled_node(&fdt, |node, buses| {
-        if !node.compatibles().any(|c| c == "arm,sp804") {
+        let kind = if node.compatibles().any(|c| c == "arm,sp804") {
+            TimerKind::Sp804
+        } else if node.compatibles().any(|c| c == "arm,arm11mp-twd-timer") {
+            TimerKind::Mpcore
+        } else {
             return None;
-        }
+        };
         let reg = node.reg()?.next()?;
-        if reg.size? < 0x40 {
+        if reg.size?
+            < match kind {
+                TimerKind::Sp804 => 0x40,
+                TimerKind::Mpcore => 0x20,
+            }
+        {
             return None;
         }
         let address = usize::try_from(crate::fdt::resource::translate_resource(
             buses,
             reg.address,
-            0x40,
+            usize::try_from(reg.size?).ok()?,
         )?)
         .ok()?;
+        // The MPCore source consumes the adjacent watchdog explicitly named by
+        // the board. Never silently repurpose an independently owned watchdog.
+        if matches!(kind, TimerKind::Mpcore) {
+            let phandle = node.find_property("tgos,watchdog-clocksource")?.as_u32()?;
+            let watchdog = crate::fdt::resource::find_enabled_node(&fdt, |watchdog, buses| {
+                if watchdog.find_property("phandle")?.as_u32()? != phandle
+                    || !watchdog.compatibles().any(|c| c == "arm,arm11mp-twd-wdt")
+                {
+                    return None;
+                }
+                let reg = watchdog.reg()?.next()?;
+                if reg.size? < 0x20 {
+                    return None;
+                }
+                crate::fdt::resource::translate_resource(buses, reg.address, 0x20)
+            })?;
+            if usize::try_from(watchdog).ok()? != address.checked_add(0x20)? {
+                return None;
+            }
+        }
         let frequency = node
             .find_property("clock-frequency")
             .and_then(|p| p.as_u32())
@@ -76,7 +111,7 @@ pub(super) fn initialize() {
         for cell in property.as_u32_iter() {
             cells.push(cell).ok()?;
         }
-        if !matches!(cells.len(), 3 | 6) || cells[2] & 15 != 4 {
+        if !matches!(cells.len(), 3 | 6) || !matches!(cells[2] & 15, 1 | 4) {
             return None;
         }
         let irq = match cells[0] {
@@ -95,14 +130,12 @@ pub(super) fn initialize() {
         let base = super::Arch::ioremap_device(address, 0x40)? as usize;
         Some(Clock {
             base,
+            kind,
             frequency,
             irq: irq as usize,
         })
     })
-    .expect(
-        "ARM32 needs an SP804 timer with fixed clock and level GIC IRQ; board timer support \
-         remains required on 3DS",
-    );
+    .expect("ARM32 requires an owned SP804 or MPCore timer, fixed clock and GIC IRQ");
     // SAFETY: the single boot CPU initializes the driver before IRQ publication.
     unsafe {
         CLOCK.update(|c| {
@@ -110,17 +143,51 @@ pub(super) fn initialize() {
             *c = Some(found);
         });
     }
-    write(8, 0);
-    write(0x28, 0);
-    write(0xc, 1);
-    write(0x2c, 1);
-    write(0, u32::MAX);
-    write(8, 0xc2); // Clocksource: 32-bit periodic, IRQ masked.
+    match found.kind {
+        TimerKind::Sp804 => {
+            write(8, 0);
+            write(0x28, 0);
+            write(0xc, 1);
+            write(0x2c, 1);
+            write(0, u32::MAX);
+            write(8, 0xc2); // Clocksource: 32-bit periodic, IRQ masked.
+        }
+        TimerKind::Mpcore => {
+            // ARM DDI0360: the two consecutive disable-register writes return
+            // the watchdog to timer mode. Check MODE before ever enabling it.
+            write(0x34, 0x1234_5678);
+            write(0x34, 0x8765_4321);
+            assert_eq!(read(0x28) & 8, 0, "MPCore watchdog refused timer mode");
+            write(8, 0);
+            write(0x28, 0);
+            write(0xc, 1);
+            write(0x2c, 1);
+            write(0x20, u32::MAX);
+            write(0x28, 3); // Watchdog in timer mode, periodic, IRQ masked.
+        }
+    }
 }
+fn event_offset() -> usize {
+    match clock().kind {
+        TimerKind::Sp804 => 0x20,
+        TimerKind::Mpcore => 0,
+    }
+}
+fn irq_mask() -> u32 {
+    match clock().kind {
+        TimerKind::Sp804 => 32,
+        TimerKind::Mpcore => 4,
+    }
+}
+
 pub(super) fn ticks() -> u64 {
     let enabled = ax_cpu::interrupt::irqs_enabled();
     ax_cpu::interrupt::disable_irqs();
-    let low = !read(4);
+    let source_value = match clock().kind {
+        TimerKind::Sp804 => 4,
+        TimerKind::Mpcore => 0x24,
+    };
+    let low = !read(source_value);
     // SAFETY: only the primary CPU is supported; local IRQ exclusion serializes
     // the extension against preemption and clock-event callbacks.
     let value = unsafe {
@@ -142,26 +209,40 @@ pub(super) fn irq() -> IrqId {
     IrqId::new(clock().irq)
 }
 pub(super) fn cancel() {
-    write(0x28, 2);
+    let irq = read(event_offset() + 8) & irq_mask();
+    write(event_offset() + 8, irq);
     ack();
 }
 pub(super) fn ack() {
-    write(0x2c, 1);
+    write(event_offset() + 0xc, 1);
 }
 pub(super) fn enabled() -> bool {
-    read(0x28) & 32 != 0
+    read(event_offset() + 8) & irq_mask() != 0
 }
 pub(super) fn mask(enable: bool) {
-    let c = read(0x28);
-    write(0x28, if enable { c | 32 } else { c & !32 });
+    let control = read(event_offset() + 8);
+    let mask = irq_mask();
+    write(
+        event_offset() + 8,
+        if enable {
+            control | mask
+        } else {
+            control & !mask
+        },
+    );
 }
 pub(super) fn deadline(deadline: u64) {
     let remaining = deadline.saturating_sub(ticks()).clamp(1, u32::MAX as u64) as u32;
-    let irq = read(0x28) & 32;
-    write(0x28, 2);
+    let event = event_offset();
+    let irq = read(event + 8) & irq_mask();
+    write(event + 8, 0);
     ack();
-    write(0x20, remaining);
-    write(0x28, 0x83 | irq);
+    write(event, remaining);
+    let oneshot = match clock().kind {
+        TimerKind::Sp804 => 0x83,
+        TimerKind::Mpcore => 1,
+    };
+    write(event + 8, oneshot | irq);
 }
 
 pub(super) fn mmio_base() -> usize {
