@@ -42,6 +42,8 @@ static KERNEL_SYMBOL_MAP: OnceLock<KernelSymbolMap<'static>> = OnceLock::new();
 #[cfg(feature = "alloc")]
 static KERNEL_SYMBOL_MAP_INSTALLING: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_arch = "arm")]
+const TARGET_ARCH: &str = "arm";
 #[cfg(target_arch = "x86_64")]
 const TARGET_ARCH: &str = "x86_64";
 #[cfg(target_arch = "aarch64")]
@@ -53,6 +55,7 @@ const TARGET_ARCH: &str = "riscv32";
 #[cfg(target_arch = "loongarch64")]
 const TARGET_ARCH: &str = "loongarch64";
 #[cfg(not(any(
+    target_arch = "arm",
     target_arch = "x86_64",
     target_arch = "aarch64",
     target_arch = "riscv64",
@@ -66,11 +69,13 @@ const AXBT_ARCH_AARCH64: u8 = 2;
 const AXBT_ARCH_RISCV64: u8 = 3;
 const AXBT_ARCH_RISCV32: u8 = 4;
 const AXBT_ARCH_LOONGARCH64: u8 = 5;
+const AXBT_ARCH_ARM: u8 = 6;
 
 /// The architecture tag stored in an AXBT map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum MapArchitecture {
+    Arm         = AXBT_ARCH_ARM,
     X86_64      = AXBT_ARCH_X86_64,
     Aarch64     = AXBT_ARCH_AARCH64,
     Riscv64     = AXBT_ARCH_RISCV64,
@@ -84,6 +89,8 @@ impl MapArchitecture {
         cfg_if::cfg_if! {
             if #[cfg(target_arch = "x86_64")] {
                 Self::X86_64
+            } else if #[cfg(target_arch = "arm")] {
+                Self::Arm
             } else if #[cfg(target_arch = "aarch64")] {
                 Self::Aarch64
             } else if #[cfg(target_arch = "riscv64")] {
@@ -100,6 +107,7 @@ impl MapArchitecture {
 
     const fn from_raw(raw: u8) -> Option<Self> {
         match raw {
+            AXBT_ARCH_ARM => Some(Self::Arm),
             AXBT_ARCH_X86_64 => Some(Self::X86_64),
             AXBT_ARCH_AARCH64 => Some(Self::Aarch64),
             AXBT_ARCH_RISCV64 => Some(Self::Riscv64),
@@ -827,9 +835,9 @@ pub struct Frame {
 }
 
 impl Frame {
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    #[cfg(any(target_arch = "arm", target_arch = "x86_64", target_arch = "aarch64"))]
     const OFFSET: usize = 0;
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(not(any(target_arch = "arm", target_arch = "x86_64", target_arch = "aarch64")))]
     const OFFSET: usize = 1;
 
     fn read(fp: usize) -> Option<Self> {
@@ -846,6 +854,11 @@ impl Frame {
     #[cfg(target_arch = "x86_64")]
     pub fn adjust_ip(&self) -> usize {
         self.ip.wrapping_sub(1) // variable-length, 1 byte minimum
+    }
+    #[cfg(target_arch = "arm")]
+    pub fn adjust_ip(&self) -> usize {
+        // Thumb return addresses carry the instruction-state bit.
+        (self.ip & !1).wrapping_sub(if self.ip & 1 != 0 { 2 } else { 4 })
     }
     #[cfg(target_arch = "aarch64")]
     pub fn adjust_ip(&self) -> usize {
@@ -1077,6 +1090,10 @@ fn current_frame_pointer() -> Option<usize> {
             unsafe { asm!("mov {ptr}, rbp", ptr = out(reg) fp) };
         } else if #[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))] {
             unsafe { asm!("addi {ptr}, s0, 0", ptr = out(reg) fp) };
+        } else if #[cfg(target_arch = "arm")] {
+            // SAFETY: the ARM-state kernel uses r11 as its frame pointer; this
+            // register read does not access memory or change flags.
+            unsafe { asm!("mov {ptr}, r11", ptr = out(reg) fp, options(nomem, nostack, preserves_flags)) };
         } else if #[cfg(target_arch = "aarch64")] {
             unsafe { asm!("mov {ptr}, x29", ptr = out(reg) fp) };
         } else if #[cfg(target_arch = "loongarch64")] {

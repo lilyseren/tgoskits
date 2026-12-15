@@ -253,6 +253,7 @@ fn architecture_tag(architecture: Architecture) -> anyhow::Result<u8> {
         Architecture::Riscv64 => Ok(3),
         Architecture::Riscv32 => Ok(4),
         Architecture::LoongArch64 => Ok(5),
+        Architecture::Arm => Ok(6),
         other => Err(anyhow!("unsupported AXBT architecture: {other:?}")),
     }
 }
