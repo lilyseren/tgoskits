@@ -12,7 +12,7 @@ mod cmos_decode;
     target_arch = "x86_64"
 ))]
 mod datetime;
-#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+#[cfg(any(target_arch = "arm", target_arch = "aarch64", target_arch = "riscv64"))]
 mod fdt;
 #[cfg(target_arch = "riscv64")]
 mod goldfish;
@@ -20,7 +20,7 @@ mod goldfish;
 mod loongson;
 #[cfg(any(test, target_arch = "loongarch64"))]
 mod loongson_decode;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 mod pl031;
 #[cfg(target_arch = "riscv64")]
 mod starfive;
