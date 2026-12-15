@@ -122,6 +122,21 @@ pub fn ticks() -> usize {
     crate::arch::Arch::systimer_tick()
 }
 
+/// Samples the full counter domain, including software extension on ARM32.
+/// Native-word `ticks()` is retained for legacy interval consumers only.
+#[inline]
+#[cfg(not(target_arch = "x86_64"))]
+pub fn ticks64() -> u64 {
+    #[cfg(target_arch = "arm")]
+    {
+        crate::arch::clock_ticks64()
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        ticks() as u64
+    }
+}
+
 /// Reports whether scheduler users may sample the raw counter on any CPU.
 #[inline]
 #[cfg(not(target_arch = "x86_64"))]

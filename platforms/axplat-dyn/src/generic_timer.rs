@@ -63,7 +63,10 @@ impl ClockScale {
 
 #[inline(always)]
 pub(crate) fn current_ticks() -> u64 {
-    somehal::timer::ticks() as _
+    cfg_select! {
+        target_arch = "x86_64" => somehal::timer::ticks() as u64,
+        _ => somehal::timer::ticks64(),
+    }
 }
 
 #[inline(always)]
