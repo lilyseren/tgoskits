@@ -80,10 +80,17 @@ fn build_lib() -> Vec<String> {
     let sys_root = if os == "none" && arch == "arm" {
         let target = env::var("TARGET").unwrap();
         assert!(
-            !target.ends_with("eabihf"),
+            !target.ends_with("eabihf")
+                && env::var("CARGO_CFG_TARGET_ABI").unwrap_or_default() != "eabihf",
             "ARM bare lwprintf currently requires the soft-float EABI"
         );
+        assert_eq!(
+            env::var("CARGO_CFG_TARGET_ENDIAN").as_deref(),
+            Ok("little"),
+            "ARM bare lwprintf currently requires little-endian targets"
+        );
         builder.flag("-mfloat-abi=soft");
+        builder.flag("-mno-unaligned-access");
         let normalized = target.replace('-', "_");
         let configured = [
             format!("CC_{target}"),
