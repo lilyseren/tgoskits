@@ -8329,8 +8329,6 @@ dependencies = [
 [[package]]
 name = "static-keys"
 version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78a55c94bb459faf8c09d58013c631fa01e320f191cbc0bd27515ef4402ef57b"
 dependencies = [
  "clear-cache",
  "libc",
