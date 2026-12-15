@@ -1,5 +1,6 @@
 use alloc::format;
 
+#[cfg(target_arch = "aarch64")]
 use aarch64_cpu::asm::barrier;
 use arm_gic_driver::{checked_intid, v2::*};
 use irq_framework::IrqId;
@@ -300,7 +301,10 @@ pub fn send_ipi(raw: usize, target: crate::irq::IpiTarget) -> Result<(), crate::
     // The relaxed GICD_SGIR write is the IPI doorbell. Publish prior Normal-
     // memory stores before ringing it so the target cannot observe the SGI
     // before the associated payload.
+    #[cfg(target_arch = "aarch64")]
     barrier::dmb(barrier::ISHST);
+    #[cfg(target_arch = "arm")]
+    ax_cpu::barrier::data_sync_system();
     CPU_IF.send_sgi(sgi, target);
     Ok(())
 }

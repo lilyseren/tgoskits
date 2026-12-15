@@ -94,6 +94,10 @@ pub use crate::arch::timer;
 pub use crate::boot_timer as timer;
 use crate::common::PlatOp;
 
+#[cfg(target_arch = "arm")]
+#[path = "arch/arm/mod.rs"]
+pub mod arch;
+
 #[cfg(target_arch = "loongarch64")]
 #[path = "arch/loongarch64/mod.rs"]
 pub mod arch;

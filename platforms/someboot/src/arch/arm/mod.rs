@@ -10,6 +10,10 @@ pub use pte::Entry;
 use crate::{ArchTrait, SystimerArch, mem::PageTableInfo};
 
 pub struct Arch;
+/// Physical register base of the SP804 selected by the boot clock owner.
+pub fn clock_event_device_paddr() -> usize {
+    Arch::virt_to_phys(clock::mmio_base() as *const u8)
+}
 pub(crate) fn clock_ticks64() -> u64 {
     clock::ticks()
 }

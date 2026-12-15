@@ -6,7 +6,7 @@
 //!
 //! ## Platform Support
 //!
-//! This driver is designed for ARM AArch64 systems and provides:
+//! This driver supports memory-mapped ARM32 and AArch64 systems and provides:
 //!
 //! - **GICv2 support**: Available on both 32-bit and 64-bit ARM platforms
 //! - **GICv3 support**: Only available on 64-bit ARM (AArch64) platforms
@@ -14,7 +14,8 @@
 //!
 //! All public interfaces are available on every target for documentation and
 //! API compatibility checks. On non-AArch64 targets, system-register reads
-//! return zero and writes and architecture barriers are no-ops. These stubs do
+//! return zero and writes are no-ops. ARM32 uses real CP15 barriers and MPIDR
+//! reads for its MMIO backend; other non-AArch64 targets retain no-op barriers. These stubs do
 //! not emulate a GIC and must not be used to drive hardware. MMIO objects still
 //! require valid mapped memory according to their constructor contracts.
 

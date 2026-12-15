@@ -35,3 +35,5 @@ ARM32 异常实现使用 SRS/RFE、80 字节整数 TrapFrame 和每任务 SVC �
 静态 ARM32 head 的当前实现与未接通边界见 [启动入口设计](../../../../docs/design/arm32-someboot-entry.md)。不能把 head 源码或诊断 FIRM 当作原 someboot 全启动；设备访问前必须重建精确 Device 映射。
 
 2026-12-15：someboot 原版编译已越过 ARM32 后端。设备通过原 FDT 总线翻译取得，MMIO 访问前按页转为 Device，静态拆分池不能交给运行时回收。原 Ram 连续分配用于 16 KiB 根。SP804 仅供具有此设备的平台，3DS 时钟、GIC 父域/级联和用户根低向量复制仍需完成；详见启动设计。当前剩余编译阻塞含 drm-kapi 的 32 位 ABI 假设。
+
+依赖字宽与 somehal ARM32 MMIO GIC 接入见 [原生字宽接入](../../../../docs/arm32-native-words.md)。somehal 12 项编译检查与 DRM 4 项检查不能替代运行证据；kprobe/ELF32 模块仍是原内核编译缺口。

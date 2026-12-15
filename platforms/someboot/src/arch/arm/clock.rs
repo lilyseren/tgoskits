@@ -163,3 +163,7 @@ pub(super) fn deadline(deadline: u64) {
     write(0x20, remaining);
     write(0x28, 0x83 | irq);
 }
+
+pub(super) fn mmio_base() -> usize {
+    clock().base
+}
