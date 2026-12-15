@@ -11,6 +11,6 @@ CPU boot trap 将 BootException 交给原 BootTrapHandler，避免读取未初�
 
 当前时钟实现使用 FDT 描述的 SP804 两通道；固定同频时钟、电平 GIC IRQ，地址经原 FDT 总线翻译。不存在该设备时明确终止，不能代替 Old 3DS SoC 时钟。参考 [SP804 TRM](https://documentation-service.arm.com/static/5e8e2102fd977155116a4aef)。32 位源经 IRQ-off 采样扩展，elapsed 保留 64 位计数；必须至少每个硬件回绕周期采样一次，遗留 usize tick/deadline 接口长时限仍待审查。
 
-当前编译推进至驱动层，drm-kapi 存在 32 位 C 类型/布局假设。ax-driver 复用现有 PL031 设备驱动到 ARM32。somehal/axplat-dyn 的 ARM32 集成仍未完成，原共享 runtime 尚未运行。
+当前编译推进至驱动层，static-keys 缺少 ARM 分支，drm-kapi 存在 32 位 C 类型/布局假设。ax-driver 复用现有 PL031 设备驱动到 ARM32。somehal/axplat-dyn 的 ARM32 集成仍未完成，原共享 runtime 尚未运行。
 后续必须核对 GIC 的 interrupt-parent、级联与 IRQ 域；新用户根须保留特权 VA 0 向量页及高地址内核映射，只复制高地址范围不足够。
 Old 3DS 仍需真实启动资源/FDT、SoC 时钟和输出通道，再打包原版内核。本批未运行新增 QEMU、回归或实板测试，未更新此前交付的 FIRM。

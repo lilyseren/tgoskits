@@ -30,3 +30,5 @@ cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/Starry
 保留日志 `/home/codex/projects/3ds-rustos/starry-arm32-build.log`。尚无可供启动的原版 ARM32 内核产物，不应把旧独立 FIRM 的启动当成该命令成功。
 
 新增待测：原 someboot 高地址入口、UART Device 页映射、16 KiB 根分配、最终根与栈交接、无 CPU-local 的 boot trap。SP804 回绕/频率/IRQ、GIC 父域和用户根低向量保留尚待接通验证；Old 3DS 不能使用 SP804 代替 SoC 时钟。
+
+最后一次原版构建：someboot 和 ax-driver 的前述错误已越过；当前 static-keys 失败 3 项，drm-kapi 失败 123 项。日志保存于项目上级 starry-arm32-build.log。不得禁用原共享功能或伪造启动标记来绕过这些错误。
