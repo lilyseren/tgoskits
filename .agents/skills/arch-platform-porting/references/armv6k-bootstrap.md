@@ -31,3 +31,5 @@ POSIX setjmp 的 ARM 存储声明不表示跳转执行已验证；DMA32 的 4 Gi
 ARM32 异常实现使用 SRS/RFE、80 字节整数 TrapFrame 和每任务 SVC 栈；平台先安装 VA 0 向量页，不能假定 ARM11 有 VBAR。
 用户 SVC/IRQ/fault 返回原 runtime 的 ReturnReason；用户访问修复复用原 exception table。VFPv2 使用 FSTMX/FLDMX 的 33-word 镜像，不能复制 AArch64 的 32 个向量寄存器布局。
 详情及未验证边界见 [用户入口设计](../../../../docs/design/arm32-user-entry.md)。按用户要求，后续运行验证交给独立测试会话，不扩大诊断固件。
+
+静态 ARM32 head 的当前实现与未接通边界见 [启动入口设计](../../../../docs/design/arm32-someboot-entry.md)。不能把 head 源码或诊断 FIRM 当作原 someboot 全启动；设备访问前必须重建精确 Device 映射。

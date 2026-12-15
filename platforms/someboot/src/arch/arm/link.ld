@@ -1,6 +1,7 @@
 ${ld_defaults}
 VM_LOAD_ADDRESS = ${kernel_load_vaddr};
 KERNEL_LOAD_ADDRESS = ${kernel_load_paddr};
+__arm_load_delta = ABSOLUTE(VM_LOAD_ADDRESS - KERNEL_LOAD_ADDRESS);
 
 OUTPUT_FORMAT(elf32-littlearm)
 OUTPUT_ARCH(arm)
@@ -37,6 +38,12 @@ ${ld_data}
            "ARM32 bootstrap requires a static image without dynamic relocations")
 ${ld_bss}
 ${ld_debug}
+    ASSERT((VM_LOAD_ADDRESS & 0xfffff) == 0 && VM_LOAD_ADDRESS >= 0xc0000000,
+           "ARM32 head requires a section-aligned upper-GiB image")
+    ASSERT((KERNEL_LOAD_ADDRESS & 0xfffff) == 0 && KERNEL_LOAD_ADDRESS >= 0x100000,
+           "ARM32 head requires a section-aligned physical image above low vectors")
+    ASSERT(KERNEL_LOAD_ADDRESS + (_end - VM_LOAD_ADDRESS) <= 0x40000000,
+           "ARM32 image exceeds the initial 1 GiB physical window")
     _kernel_entry = ABSOLUTE(KERNEL_LOAD_ADDRESS + (_head - VM_LOAD_ADDRESS));
     _kernel_asize = ABSOLUTE(_end - _head);
     _kernel_fsize = ABSOLUTE(_edata - _head);
