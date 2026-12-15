@@ -5,7 +5,7 @@ use std::{
 };
 
 #[test]
-fn c_pointer_types_and_limits_match_32_and_64_bit_target_abis() {
+fn c_public_storage_matches_32_and_64_bit_target_abis() {
     let include = Path::new(env!("CARGO_MANIFEST_DIR")).join("include");
     for target in ["armv6k-none-eabi", "aarch64-none-elf"] {
         let mut child = Command::new("clang")

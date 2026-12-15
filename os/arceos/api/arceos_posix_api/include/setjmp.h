@@ -3,7 +3,10 @@
 
 #include <features.h>
 
-#if defined(__aarch64__)
+#if defined(__arm__)
+/* Match musl's ARM EABI storage, including coprocessor alignment/reservation. */
+typedef unsigned long long __jmp_buf[32];
+#elif defined(__aarch64__)
 typedef unsigned long __jmp_buf[22];
 #elif defined(__riscv__) || defined(__riscv)
 typedef unsigned long __jmp_buf[26];
