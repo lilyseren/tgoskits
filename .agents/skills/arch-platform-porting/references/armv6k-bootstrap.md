@@ -325,3 +325,14 @@ of the root-selection repair uses that same original-runtime program.
 实际修复结果（2026-12-16）：原 xtask ARM 构建通过；同一 musl 程序在原
 QEMU 运行时完成 fork/exec/exit/wait，取回退出码 37 并持续输出 PASS。
 原共享调度与进程算法未替换；这不是信号/pthread/vfork 的运行证明。
+
+
+## ARM Linux 信号帧传输准备（2026-12-17）
+
+ARM rt_sigframe 不使用原通用帧的 ucontext-first 顺序或私有上下文尾部。
+Linux v6.6 arch/arm/kernel/signal.h 定义 siginfo128 + ucontext744 +
+四个返回代码字，共888字节、8字节对齐。共享投递使用该分支偏移；
+恢复不得从用户帧覆盖内核私有 TLS/完整 UserContext。
+目前用户 handler 门禁仍关闭，不能为演示而直接打开：
+VFP记录、备用栈验证、ARM/Thumb入口及坏帧处理需要先完成。
+保持共享队列和进程所有权，不能为ARM复制整个信号子系统。

@@ -21,18 +21,28 @@ use crate::{
 #[cfg_attr(not(target_arch = "arm"), repr(align(16)))]
 #[derive(Clone, Copy)]
 struct SignalFrame {
-    ucontext: UContext,
+    #[cfg(target_arch = "arm")]
     siginfo: SignalInfo,
+    ucontext: UContext,
+    #[cfg(not(target_arch = "arm"))]
+    siginfo: SignalInfo,
+    #[cfg(target_arch = "arm")]
+    retcode: [u32; 4],
+    #[cfg(not(target_arch = "arm"))]
     uctx: UserContext,
+    #[cfg(not(target_arch = "arm"))]
     used_sigaltstack: u8,
+    #[cfg(not(target_arch = "arm"))]
     _padding: [u8; 15],
 }
 
 // SAFETY: every nested context type implements `NoUninit`, the alternate-stack
 // flag uses a byte rather than `bool`, and the explicit tail array consumes the
-// frame's 16-byte alignment padding.
+// non-ARM frame padding. ARM has a separate 888-byte Linux wire layout without
+// private runtime context or metadata; the assertions below cover every byte.
 unsafe impl bytemuck::NoUninit for SignalFrame {}
 
+#[cfg(not(target_arch = "arm"))]
 const _: () = {
     assert!(offset_of!(SignalFrame, ucontext) == 0);
     assert!(offset_of!(SignalFrame, siginfo) == size_of::<UContext>());
@@ -42,6 +52,15 @@ const _: () = {
             == size_of::<UContext>() + size_of::<SignalInfo>() + size_of::<UserContext>()
     );
     assert!(size_of::<SignalFrame>() == offset_of!(SignalFrame, used_sigaltstack) + 16);
+};
+
+#[cfg(target_arch = "arm")]
+const _: () = {
+    assert!(size_of::<SignalInfo>() == 128);
+    assert!(offset_of!(SignalFrame, siginfo) == 0);
+    assert!(offset_of!(SignalFrame, ucontext) == 128);
+    assert!(offset_of!(SignalFrame, retcode) == 872);
+    assert!(size_of::<SignalFrame>() == 888);
 };
 
 enum PreparedSignal {
@@ -384,7 +403,7 @@ impl ThreadSignalManager {
 
         #[cfg(target_arch = "x86_64")]
         let mut ucontext = UContext::new(uctx, prepared.restore_blocked);
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
         let ucontext = UContext::new(uctx, prepared.restore_blocked);
         #[cfg(target_arch = "x86_64")]
         {
@@ -393,6 +412,12 @@ impl ThreadSignalManager {
                 return SignalOSAction::CoreDump;
             }
         }
+        #[cfg(target_arch = "arm")]
+        let ucontext = {
+            let mut context = UContext::new(uctx, prepared.restore_blocked);
+            context.stack = self.stack();
+            context
+        };
         let frame_ptr = aligned_sp as *mut SignalFrame;
         if frame_ptr
             .vm_write(
@@ -400,8 +425,13 @@ impl ThreadSignalManager {
                 SignalFrame {
                     ucontext,
                     siginfo: prepared.siginfo,
+                    #[cfg(target_arch = "arm")]
+                    retcode: [0; 4],
+                    #[cfg(not(target_arch = "arm"))]
                     uctx: *uctx,
+                    #[cfg(not(target_arch = "arm"))]
                     used_sigaltstack: u8::from(uses_sigaltstack),
+                    #[cfg(not(target_arch = "arm"))]
                     _padding: [0; 15],
                 },
             )
@@ -559,13 +589,14 @@ impl ThreadSignalManager {
 
         // RISC-V mcontext restores every user-visible register. Preserve the
         // live kernel-owned sstatus instead of copying it from the user stack.
-        #[cfg(not(target_arch = "riscv64"))]
+        #[cfg(not(any(target_arch = "riscv64", target_arch = "arm")))]
         {
             *uctx = frame.uctx;
         }
         frame.ucontext.mcontext.restore(uctx);
 
         *self.blocked.lock_irqsave() = frame.ucontext.sigmask;
+        #[cfg(not(target_arch = "arm"))]
         if frame.used_sigaltstack != 0 {
             self.leave_stack();
         }
@@ -731,6 +762,7 @@ impl ThreadSignalManager {
         *self.stack_active_depth.lock_irqsave() += 1;
     }
 
+    #[cfg(not(target_arch = "arm"))]
     fn leave_stack(&self) {
         let mut depth = self.stack_active_depth.lock_irqsave();
         *depth = depth.saturating_sub(1);

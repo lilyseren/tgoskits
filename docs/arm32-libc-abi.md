@@ -112,3 +112,26 @@ setrlimit 先复制输入再校验资源；prlimit64 在 ARM32 上将不小于 U
 随后 libc TLS VFS fork exec wait PASS。cargo fmt、定向 rustfmt、diff --check 已执行。
 内核 Clippy 仍在 AArch64 首项缺少 musl C 工具链处阻塞；正式套件与实机未运行。
 没有宣称权限、并发或所有 prlimit64 边界已通过。
+
+## ARM rt_sigframe 传输准备（2026-12-17）
+
+共享信号投递/恢复保留原所有者。ARM 分支改用 Linux v6.6 的实际 rt_sigframe
+顺序：siginfo 在0，ucontext 在128，retcode[4] 在872，总长888、8字节对齐。
+不再向 ARM 用户帧复制内核私有 UserContext、TLS 和备用栈标记。
+投递使用同一通用写用户栈路径和新偏移；恢复只从公开 mcontext 更新整数寄存器，
+不从用户内存覆盖整个内核 UserContext。其他架构保留原布局。
+
+本批仍保持 SIGNAL_HANDLERS_SUPPORTED=false：VFP信号记录、备用栈恢复校验、
+ARM/Thumb handler返回状态和坏帧处理还需接通后才能开放。
+不能把布局断言或编译通过解释成用户信号已经可用。
+采用最小架构分支而非复制信号队列、进程管理器或另建调度路径。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| rt_sigaction/ARM 174 | [v6.6 ARM signal.c](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/signal.c) | 注册处理器并按ARM信号帧投递 | sys_rt_sigaction → 原 ProcessSignalManager → ThreadSignalManager::install_signal_handler | 无法确认 | 注册用户处理器的拒绝门禁保留；未开放或运行 |
+| rt_sigreturn/ARM 173 | [v6.6 ARM signal.c](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/signal.c) | 读取rt_sigframe恢复寄存器、信号掩码和备用栈；坏帧导致SIGSEGV | 原 sys_rt_sigreturn → ThreadSignalManager::restore → ARM MContext | 无法确认 | 原拒绝门禁保留；本批仅接入整数帧布局，VFP/备用栈未完成 |
+
+本批检查：原 xtask ARMv6K 内核构建通过（包含帧偏移/大小编译断言）；
+cargo xtask clippy --package starry-signal 的1项通过。cargo fmt、定向rustfmt
+与diff --check执行。处理器注册门禁未开放，本批未运行用户信号或实机，
+未新增QEMU回归，也未生成替换固件。独立unsafe/领域审查仍待完成。
