@@ -25,7 +25,7 @@ audio = ["dep:rdif-audio"]
 intel-hda = ["audio", "pci", "dep:intel-hda", "intel-hda/rdif"]
 sg200x-audio = ["audio", "dep:sg200x-audio"]
 virtio-snd = ["audio", "pci", "virtio", "dep:virtio-snd"]
-display = ["dep:rdif-display", "dep:rdif-gpu"]
+display = ["dep:rdif-display", "dep:rdif-gpu", "dep:someboot", "dep:ax-sync"]
 gpu = ["display"]
 input = ["dep:rdif-input"]
 vsock = ["dep:rdif-vsock"]
@@ -252,3 +252,6 @@ x86.workspace = true
 [[test]]
 name = "std"
 path = "tests/std.rs"
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+someboot = { workspace = true, optional = true }

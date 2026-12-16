@@ -1,6 +1,6 @@
 use ax_plat::console::{
     ConsoleDeviceIdError, ConsoleDeviceIdResult, ConsoleHandoffError, ConsoleHandoffResult,
-    ConsoleIf, ConsoleIrqEvent, SerialAddress,
+    ConsoleIf, ConsoleIrqEvent, ScreenConsoleIf, SerialAddress,
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -114,5 +114,16 @@ mod tests {
         let raw = rdrive::probe::acpi::PCI_INTX_VECTOR_BASE + 4;
 
         assert!(super::console_irq(raw).is_none());
+    }
+}
+
+#[impl_plat_interface]
+impl ScreenConsoleIf for ConsoleIfImpl {
+    fn install_output_sink(sink: fn(&[u8]) -> usize) -> ConsoleHandoffResult {
+        somehal::console::install_output_sink(sink)
+            .map_err(|_| ConsoleHandoffError::InvalidState)?;
+        #[cfg(target_arch = "arm")]
+        someboot::console::luma_framebuffer::retire_early_output();
+        Ok(())
     }
 }

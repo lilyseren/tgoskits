@@ -1,4 +1,5 @@
 mod console;
+mod framebuffer;
 mod ptm;
 mod pts;
 mod pty;
@@ -21,11 +22,14 @@ use axfs_ng_vfs::{DeviceId, Location, NodeFlags, VfsError, VfsResult};
 use axpoll::{IoEvents, Pollable};
 use starry_signal::{SignalInfo, Signo};
 
-pub(crate) use self::pts::{DevPtsOptions, PtsInstance};
 use self::terminal::{
     Terminal, WindowSize,
     ldisc::{LineDiscipline, ProcessMode, TtyConfig, TtyRead, TtyWrite, write_output_bytes},
     termios::{Termios, Termios2},
+};
+pub(crate) use self::{
+    framebuffer::install as install_framebuffer_console,
+    pts::{DevPtsOptions, PtsInstance},
 };
 pub use self::{
     ptm::Ptmx,

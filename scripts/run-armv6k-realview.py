@@ -19,6 +19,7 @@ p.add_argument('--elf', type=Path, default=root / 'target/armv6k-none-eabi/relea
 p.add_argument('--workdir', type=Path, default=root / 'target/qemu-armv6k-realview')
 p.add_argument('--uart-log', type=Path)
 p.add_argument('--initrd', type=Path)
+p.add_argument('--ram-framebuffer', action='store_true', help='Model retained Luma scanout in reserved RealView RAM, with no UART console')
 p.add_argument('--hal-console-only', action='store_true', help='Keep early PL011 output in the HAL without a runtime UART or RX IRQ')
 p.add_argument('--restart', action='store_true')
 p.add_argument('--gdb-port', type=int)
@@ -74,6 +75,20 @@ if a.hal_console_only:
     # Explicit earlycon retains ownership. The runtime must not discover a UART,
     # so the original raw HAL exposes output but correctly refuses IRQ-backed RX.
     subprocess.run(['fdtput', '-t', 's', str(work / 'board.dtb'), '/uart@10009000', 'status', 'disabled'], check=True)
+if a.ram_framebuffer:
+    tree = str(work / 'board.dtb')
+    def fdt_set(node, name, values, kind='x'):
+        subprocess.run(['fdtput', '-p', '-t', kind, tree, node, name, *values], check=True)
+    fdt_set('/reserved-memory', '#address-cells', ['1'])
+    fdt_set('/reserved-memory', '#size-cells', ['1'])
+    fdt_set('/reserved-memory', 'ranges', [])
+    fdt_set('/reserved-memory/console@4f00000', 'reg', ['4f00000', '300000'])
+    fdt_set('/framebuffer@4ff0000', 'compatible', ['nintendo,luma-firm-framebuffer'], 's')
+    fdt_set('/framebuffer@4ff0000', 'reg', ['4ff0000', '20', '5000000', '100000'])
+    fdt_set('/chosen', 'bootargs', ['init=/init'], 's')
+    subprocess.run(['fdtput', '-d', tree, '/chosen', 'stdout-path'], check=True)
+    fdt_set('/uart@10009000', 'status', ['disabled'], 's')
+    (work / 'mailbox.bin').write_bytes(struct.pack('<8I', 0x33445352, 0x5000000, 0x5000000, 0, 0x5000000, 0x5000000, 0, 0))
 initrd_address = 0x06000000
 if a.initrd:
     a.initrd = a.initrd.resolve()
@@ -91,6 +106,8 @@ if uart.exists() and uart.stat().st_size:
         i += 1
     uart.rename(work / f'previous-uart-{i}.log')
 args = ['qemu-system-arm', '-M', a.board, '-cpu', 'arm11mpcore', '-smp', '1', '-m', '128M', '-display', 'none', '-serial', f'file:{uart}', '-monitor', f'unix:{work}/monitor.sock,server=on,wait=off', '-audiodev', 'none,id=none', '-global', 'pl041.audiodev=none', '-nic', 'none', '-no-reboot', '-no-shutdown', '-device', f'loader,file={work}/starry.bin,addr={load:#x},force-raw=on', '-device', f'loader,file={work}/board.dtb,addr=0x10000,force-raw=on', '-device', f'loader,file={work}/handoff.elf,cpu-num=0']
+if a.ram_framebuffer:
+    args += ['-device', f'loader,file={work}/mailbox.bin,addr=0x4ff0000,force-raw=on']
 if a.initrd:
     args += ['-device', f'loader,file={a.initrd},addr={initrd_address:#x},force-raw=on']
 if a.gdb_port:

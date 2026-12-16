@@ -37,6 +37,12 @@ pub unsafe trait Backing: Send + Sync {
     fn sync_for_device(&self, range: Range<usize>) -> Result<(), GpuError>;
     fn sync_for_cpu(&self, range: Range<usize>) -> Result<(), GpuError>;
 
+    /// Copies CPU-visible bytes without creating references into shared/mmap
+    /// storage. Concurrent writers may produce a torn snapshot, as on fbdev.
+    fn copy_to_cpu(&self, _offset: usize, _output: &mut [u8]) -> Result<usize, GpuError> {
+        Err(GpuError::Unsupported)
+    }
+
     /// Provide exclusive CPU access to a mappable allocation.
     ///
     /// # Safety

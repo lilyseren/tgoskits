@@ -69,8 +69,8 @@ pub mod console {
         ConsoleDeviceId, ConsoleDeviceIdError, ConsoleDeviceIdResult, ConsoleHandoffError,
         ConsoleHandoffResult, ConsoleIrqEvent, SerialAddress, begin_runtime_handoff,
         commit_runtime_handoff, device_id, early_serial_address, fail_runtime_handoff_closed,
-        handle_irq, irq_num, read_bytes, rollback_runtime_handoff, set_input_irq_enabled,
-        write_bytes, write_text_bytes,
+        handle_irq, install_output_sink, irq_num, read_bytes, rollback_runtime_handoff,
+        set_input_irq_enabled, write_bytes, write_text_bytes,
     };
 }
 

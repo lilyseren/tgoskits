@@ -586,6 +586,12 @@ fn builder(
         );
     }
 
+    if ax_display::has_display() {
+        if let Err(error) = tty::install_framebuffer_console() {
+            warn!("Framebuffer console preparation failed; retaining early output: {error:?}");
+        }
+    }
+
     root.add(
         "tty",
         DeviceNode::new(

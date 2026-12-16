@@ -1,7 +1,7 @@
 # Old 3DS FIRM direct-boot configuration; physical startup requires board confirmation.
 target = "armv6k-none-eabi"
 max_cpu_num = 1
-features = []
+features = ["ax-runtime/display"]
 log = "Debug"
 
 [env]

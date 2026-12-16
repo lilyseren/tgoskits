@@ -44,6 +44,14 @@ bitflags! {
     }
 }
 
+/// Optional framebuffer-console ownership publication, separate from UART I/O.
+#[def_plat_interface]
+pub trait ScreenConsoleIf {
+    /// The permanent sink must be nonblocking, IRQ-safe and retain its storage.
+    /// Publish only after its first frame succeeds. Failure retains old output.
+    fn install_output_sink(sink: fn(&[u8]) -> usize) -> ConsoleHandoffResult;
+}
+
 /// Console input and output interface.
 #[def_plat_interface]
 pub trait ConsoleIf {

@@ -256,3 +256,15 @@ fake a UART, skip add_stdio, or replace the TTY implementation. Physical serial
 configuration changes remain Unsupported on this non-serial transport.
 The v2 board build passes and its FIRM sections/hashes validate; v2 hardware
 execution and the broad Starry kernel Clippy matrix remain unverified/deferred.
+
+
+## Original fb0 handoff work in progress
+
+See docs/design/old3ds-framebuffer-handoff.md for the exact ownership sequence,
+current implementation and remaining runtime evidence. The new independent
+ScreenConsoleIf preserves existing ConsoleIf implementers. Only publish the
+IRQ-safe sink after original fb0 registration and successful first flush; then
+retire the early renderer. CPU text rendering writes the original DMA backing,
+while the display driver alone presents to VRAM. ARM fb_fix_screeninfo uses
+native unsigned long fields and conditional LP64 padding.
+The delivered stdio-v3 image does not include this later handoff work.

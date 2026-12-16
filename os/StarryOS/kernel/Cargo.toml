@@ -59,6 +59,7 @@ axtest-coverage = ["ax-alloc/alloc-audit", "dep:axtest", "axtest/coverage"]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(axtest)', 'cfg(axtest_coverage)', 'cfg(feature, values("ax-std"))'] }
 
 [dependencies]
+axfb-console.workspace = true
 alsa-pcm-uapi = { workspace = true, optional = true }
 rdif-audio = { workspace = true, optional = true }
 ax-block = { workspace = true, features = ["cache"] }

@@ -242,3 +242,10 @@ impl IrqIf for DummyIrq {
         Err(IrqError::Unsupported)
     }
 }
+
+#[impl_plat_interface]
+impl ax_plat::console::ScreenConsoleIf for DummyConsole {
+    fn install_output_sink(_sink: fn(&[u8]) -> usize) -> ConsoleHandoffResult {
+        Err(ax_plat::console::ConsoleHandoffError::InvalidState)
+    }
+}

@@ -1,0 +1,83 @@
+# Old 3DS framebuffer 所有权移交（正在实现）
+
+用户要求：早期屏幕输出继续使用现有路径，原 /dev/fb0 注册且通过新显示通道
+实际呈现后，内核接管屏幕，早期绘制停止；整屏纯黑、ASCII可读、向上滚动。
+不能仅注册设备节点就关闭旧控制台。
+
+## 已交付检查点
+
+220aef3/a404994 的 stdio-v3.firm，SHA-256
+5bd39fafc1ac7c690113769ef071fb33fc0fb2aac05d16b0d6318583c60ff9a4。
+已修复无输入IRQ的TTY初始化，原QEMU同条件先红后绿，ARM板级构建通过。
+该固件只有早期显存输出，尚无fb0移交，不冒充本设计已完成。
+
+## 源码事实
+
+- 原 os/StarryOS/kernel/src/pseudofs/dev/fb.rs 使用 ax-display 和 MappableBacking，
+  已有read/write/mmap/ioctl和刷新任务。保留该设备实现。
+- 原 ax-display 的 framebuffer_mapping/info/flush 来自 ax-gpu 的默认扫描输出。
+- ax-gpu::create_default_scanout 已在 create_buffer 返回 Unsupported 时使用
+  ScanoutBuffer::Backing，可直接接显示能力而不声称GPU加速。
+- 驱动注册走 ax-driver/display/PlatformDeviceGpu 和原 rdif-display::GpuDisplay。
+- 原TTY只有serial/USB/PTY，没有现成framebuffer文本渲染器，需要增加显示后端。
+- fb_fix_screeninfo 当前 smem_start/mmio_start 是u64，padding1按LP64写死，
+  使用fb0前必须修成native unsigned long与条件padding，不能照搬64位ABI。
+
+## 实现边界与顺序
+
+1. 将当前ASCII/滚动/纯黑渲染提取为无alloc、无硬件地址的 axfb-console 组件。
+   同一 TextConsole<Storage, Surface> 用于早期固定数组和内核Box单元缓冲，
+   Surface 只拥有像素输出，逻辑处理不含3DS地址。早期与内核不复制渲染器。
+2. someboot 的Luma framebuffer只保留FDT邮箱验证、显存资源和早期Surface。
+   发布只读资源快照；成功移交后不再绘制。地址、旋转和双缓冲属于板级驱动。
+3. ax-driver/display/luma.rs 为固定显示提供 rdif-display 设备，报告无GPU加速。
+   create_buffer 明确Unsupported，沿用原ax-gpu分配的CPU可映射backing。
+   提交前先读取并验证全部源帧，随后串行复制到旋转RGB8物理显存；保留backing
+   生命周期。只承诺固定模式同步CPU呈现，不伪造page flip/硬件IRQ/3D能力。
+4. Backing若缺少安全的CPU复制接口，增加默认Unsupported的窄read方法，
+   原DmaFramebuffer实现既有volatile拷贝；不可在用户mmap可能存在时构造&mut切片。
+5. 原Starry fb0按已有流程注册；新增framebuffer文本后端只渲染到原RAM backing。
+   在首次flush成功后，安装原平台控制台输出sink，随后标记早期绘制退休。
+   sink必须可在IRQ/日志上下文使用，不持有GPU的睡眠锁；使用原RawSpinLock，
+   只volatile写已保留RAM。刷新仍由原fb设备/显示接口执行。
+6. 旧控制台只有在新sink与首次呈现都成功时停止。失败保持旧输出；同一物理
+   VRAM在移交后只有显示驱动写，避免早期/内核两套writer竞争。
+
+## 待验证
+
+- 通用组件宿主检查：整屏黑色、保留ASCII、底部输出引起向上滚动、边界像素。
+- 原xtask ARM构建；原QEMU继续证明output-only stdio；扩展真实QEMU显示资源
+  条件证明fb0注册与sink移交，不新增独立测试内核。
+- 3DS实机确认fb0首帧、handoff、无重复/撕裂/旧控制台覆盖、init持续输出。
+- 独立unsafe/显示领域审查与完整kernel Clippy仍为上游接纳前待完成项。
+
+## 实现检查点（2026-12-16）
+
+已写入：共享axfb-console组件；Luma rdif-display固定显示驱动；原DmaFramebuffer
+安全CPU拷贝接口；原fb0设备与ARM32 native-word fix_screeninfo布局；独立
+ScreenConsoleIf输出sink；原TTY framebuffer文本后端与66x30窗口尺寸。
+初次flush成功才安装输出sink，随后retire早期绘制。kernel渲染写原RAM backing，
+显示驱动为移交后的唯一VRAM writer。普通serial控制台不改路由。
+
+共享文本组件的xtask Clippy已通过。最终Old 3DS显示feature构建结果：通过。
+完整显示路径尚未运行验证；不得把v3的QEMU stdio通过移作fb0移交证明。
+
+下次优先执行：
+
+1. 保留v3已交付固件；它的SHA与测试说明见Windows docs/FIRM-STARRYOS-FIRST-BOOT.md。
+2. 原xtask构建 --config os/StarryOS/configs/board/qemu-realview-eb-armv6k-fb.toml。
+3. 运行 scripts/run-armv6k-realview.py --board realview-eb-mpcore --ram-framebuffer
+   --workdir ../qemu-fb-handoff --initrd target/user/armv6k-init/initramfs.cpio。
+   该模式用FDT reserved-memory保留04f00000..05200000，邮箱04ff0000，
+   旋转RGB8扫描缓冲05000000，放弃UART早期输出；HMP monitor.sock可保存
+   05000000的288000字节，按(x*240+239-y)*3还原400x240图像。
+4. 用当前QEMU ELF的nm符号定位 framebuffer::ACTIVE 和someboot RETIRED，
+   高地址减c0000000加00100000得到物理数据地址，确认实际值均true。
+   同时读取真实扫描缓冲，确认原/init文字由原fb0刷新到新显示，非人工日志。
+5. 检查GPU driver注册、原fb0、首次呈现、sink和早期退休失败处理；修正问题后
+   再打包单独命名的fb0固件，记录新SHA，请用户实板确认。
+6. affected Clippy及显示/unsafe领域审查仍待完成；新接入不冒充上游正式支持。
+
+已知需关注：初始GPU默认scanout可能清屏；早期/显示准备阶段按单CPU IRQ
+排他写VRAM；退休后必须只经显示驱动呈现。CPU framebuffer每帧先完整拷贝
+到staging，读失败时不触碰旧物理图像；仅回写变化行。无3D/模式切换/硬件输入。

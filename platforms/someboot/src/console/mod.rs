@@ -18,7 +18,8 @@ use crate::{
 
 mod error;
 #[cfg(target_arch = "arm")]
-pub(crate) mod luma_framebuffer;
+#[doc(hidden)]
+pub mod luma_framebuffer;
 
 #[cfg(target_arch = "arm")]
 pub(crate) fn set_platform_output() {

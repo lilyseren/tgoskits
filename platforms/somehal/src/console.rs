@@ -16,6 +16,23 @@ pub use someboot::console::{CONSOLE_IRQ_OVERRUN, CONSOLE_IRQ_RX_ERROR, CONSOLE_I
 
 static ACCESS: ConsoleAccess = ConsoleAccess::new();
 static CONSOLE: OnceLock<Console> = OnceLock::new();
+static OUTPUT_SINK: OnceLock<fn(&[u8]) -> usize> = OnceLock::new();
+
+/// Publishes an IRQ-safe output owner after its first display presentation.
+/// The callback is permanent, nonblocking, and must retain all output storage.
+pub fn install_output_sink(sink: fn(&[u8]) -> usize) -> Result<(), ()> {
+    CONSOLE.get().ok_or(())?;
+    ACCESS
+        .with_early_access(|| {
+            let installed = OUTPUT_SINK.call_once(|| sink);
+            if core::ptr::fn_addr_eq(*installed, sink) {
+                Ok(())
+            } else {
+                Err(())
+            }
+        })
+        .ok_or(())?
+}
 
 enum Console {
     Firmware(FirmwareConsole),
@@ -66,6 +83,9 @@ fn print(args: fmt::Arguments<'_>) {
 }
 
 fn try_write(bytes: &[u8]) -> usize {
+    if let Some(sink) = OUTPUT_SINK.get() {
+        return sink(bytes);
+    }
     match CONSOLE.get() {
         Some(Console::Firmware(console)) => console.write_bytes(bytes),
         Some(Console::Registers(console)) => console.with(|console| console.try_write(bytes)),

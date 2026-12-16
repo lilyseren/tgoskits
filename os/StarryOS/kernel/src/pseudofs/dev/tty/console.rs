@@ -54,8 +54,12 @@ fn new_console() -> StarryResult<Arc<dyn DeviceDriver>> {
         }
         Err(error) => return Err(error.into()),
     };
+    let terminal = Arc::new(Terminal::default());
+    if let Some(size) = super::framebuffer::window_size() {
+        *terminal.window_size.lock_irqsave() = size;
+    }
     Ok(Tty::new(
-        Arc::new(Terminal::default()),
+        terminal,
         TtyOrigin::Hardware,
         TtyConfig {
             reader: ConsoleReader { input },

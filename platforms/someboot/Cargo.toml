@@ -52,6 +52,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 ] }
 
 [dependencies]
+axfb-console.workspace = true
 thiserror.workspace = true
 log = "0.4"
 

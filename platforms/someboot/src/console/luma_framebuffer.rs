@@ -1,24 +1,17 @@
 //! Output-only Luma FIRM framebuffer console, discovered from board resources.
 //! Pixel storage is rotated RGB8; firmware retains ownership of display scanout.
-mod font;
+use axfb_console::{Surface, TextConsole};
 
 use crate::{ArchTrait, boot_cell::BootCell};
 const WIDTH: usize = 400;
 const HEIGHT: usize = 240;
 const FRAME_BYTES: usize = WIDTH * HEIGHT * 3;
-const CELL_WIDTH: usize = 6;
-const CELL_HEIGHT: usize = 8;
-const COLUMNS: usize = WIDTH / CELL_WIDTH;
-const ROWS: usize = HEIGHT / CELL_HEIGHT;
-const X_PADDING: usize = (WIDTH - COLUMNS * CELL_WIDTH) / 2;
-const BACKGROUND: u8 = 0;
-struct Framebuffer {
+const CELLS: usize = (WIDTH / 6) * (HEIGHT / 8);
+struct EarlySurface {
     buffers: heapless::Vec<usize, 4>,
-    row: usize,
-    column: usize,
-    escape: u8,
-    cells: [[u8; COLUMNS]; ROWS],
+    mailbox: usize,
 }
+type Framebuffer = TextConsole<[u8; CELLS], EarlySurface>;
 static FRAMEBUFFER: BootCell<Option<Framebuffer>> = BootCell::new(None);
 
 pub(crate) fn ready() -> bool {
@@ -68,6 +61,7 @@ pub(crate) fn initialize() -> bool {
         {
             return None;
         }
+        let mailbox_paddr = mailbox;
         let mailbox = crate::arch::Arch::_va(mailbox) as usize;
         // SAFETY: aligned mailbox lies in retained FDT RAM, initially mapped
         // uncached. ARM9 publishes the magic after all six pointers and stops.
@@ -86,25 +80,39 @@ pub(crate) fn initialize() -> bool {
                 physical.push(address).ok()?;
             }
         }
-        let mapped = crate::arch::Arch::ioremap_device(vram, vram_size)? as usize;
+        let mapped = if crate::fdt::memories().any(|ram| ram.start <= vram && vram_end <= ram.end) {
+            // Firmware framebuffers may live in retained DRAM. Do not turn RAM
+            // into Device aliases: require a fully reserved, uncached RAM span.
+            if !crate::mem::memory_map().iter().any(|region| {
+                region.memory_type == crate::mem::MemoryType::Reserved
+                    && region.physical_start <= vram
+                    && region
+                        .physical_start
+                        .checked_add(region.size_in_bytes)
+                        .is_some_and(|end| end >= vram_end)
+            }) {
+                return None;
+            }
+            crate::arch::Arch::_va(vram) as usize
+        } else {
+            crate::arch::Arch::ioremap_device(vram, vram_size)? as usize
+        };
         let mut buffers = heapless::Vec::new();
         for address in physical {
             buffers.push(mapped + address - vram).ok()?;
         }
-        Some(Framebuffer {
-            buffers,
-            row: 0,
-            column: 0,
-            escape: 0,
-            cells: [[b' '; COLUMNS]; ROWS],
-        })
+        Framebuffer::new(
+            [b' '; CELLS],
+            EarlySurface {
+                buffers,
+                mailbox: mailbox_paddr,
+            },
+        )
     });
     let Some(mut framebuffer) = framebuffer else {
         return false;
     };
-    for row in 0..ROWS {
-        framebuffer.clear_row(row);
-    }
+    framebuffer.clear();
     // SAFETY: the only boot CPU initializes once before console publication.
     unsafe {
         FRAMEBUFFER.update(|slot| *slot = Some(framebuffer));
@@ -113,6 +121,9 @@ pub(crate) fn initialize() -> bool {
 }
 
 pub(crate) fn write_bytes(bytes: &[u8]) -> usize {
+    if runtime_owns_display() {
+        return 0;
+    }
     let restore = ax_cpu::interrupt::irqs_enabled();
     ax_cpu::interrupt::disable_irqs();
     // SAFETY: this backend rejects secondary CPUs. Local IRQ exclusion and the
@@ -122,9 +133,7 @@ pub(crate) fn write_bytes(bytes: &[u8]) -> usize {
             let Some(framebuffer) = slot else {
                 return 0;
             };
-            for &byte in bytes {
-                framebuffer.put(byte);
-            }
+            framebuffer.write_bytes(bytes);
             ax_cpu::barrier::data_sync_system();
             bytes.len()
         })
@@ -134,97 +143,62 @@ pub(crate) fn write_bytes(bytes: &[u8]) -> usize {
     }
     written
 }
-impl Framebuffer {
+impl Surface for EarlySurface {
+    fn width(&self) -> usize {
+        WIDTH
+    }
+    fn height(&self) -> usize {
+        HEIGHT
+    }
     fn pixel(&mut self, x: usize, y: usize, value: u8) {
         let offset = (x * HEIGHT + HEIGHT - 1 - y) * 3;
         for &base in &self.buffers {
             for channel in 0..3 {
-                // SAFETY: every buffer was validated against mapped VRAM;
-                // renderer bounds are x<WIDTH, y<HEIGHT, offset+3<=FRAME_BYTES.
+                // SAFETY: framebuffer geometry and every mapped buffer were
+                // validated at initialization; the shared renderer stays in bounds.
                 unsafe {
                     core::ptr::write_volatile((base + offset + channel) as *mut u8, value);
                 }
             }
         }
     }
-    fn clear_row(&mut self, row: usize) {
-        self.cells[row].fill(b' ');
-        for x in 0..WIDTH {
-            for y in row * CELL_HEIGHT..(row + 1) * CELL_HEIGHT {
-                self.pixel(x, y, BACKGROUND);
-            }
-        }
-    }
-    fn newline(&mut self) {
-        self.column = 0;
-        if self.row + 1 < ROWS {
-            self.row += 1;
-            self.clear_row(self.row);
-        } else {
-            // Keep the newest output at the bottom. Repaint only changed
-            // cells; repeated log lines do not copy the whole VRAM surface.
-            for row in 0..ROWS - 1 {
-                for column in 0..COLUMNS {
-                    let byte = self.cells[row + 1][column];
-                    if self.cells[row][column] != byte {
-                        self.cells[row][column] = byte;
-                        self.draw_cell(row, column, byte);
-                    }
-                }
-            }
-            self.clear_row(ROWS - 1);
-        }
-    }
-    fn draw_cell(&mut self, row: usize, column: usize, byte: u8) {
-        let glyph = font::glyph(byte);
-        for (x, bits) in glyph.into_iter().chain(core::iter::once(0)).enumerate() {
-            for y in 0..CELL_HEIGHT {
-                self.pixel(
-                    X_PADDING + column * CELL_WIDTH + x,
-                    row * CELL_HEIGHT + y,
-                    if bits & (1 << y) != 0 {
-                        220
-                    } else {
-                        BACKGROUND
-                    },
-                );
-            }
-        }
-    }
+}
 
-    fn put(&mut self, byte: u8) {
-        // Consume ANSI CSI colours without rendering their numeric payload.
-        if self.escape == 1 {
-            self.escape = if byte == b'[' { 2 } else { 0 };
-            return;
+/// Snapshot of retained display resources; no borrowed early renderer escapes.
+#[derive(Clone, Copy)]
+pub struct DisplayResources {
+    pub mailbox: usize,
+    pub buffers: [usize; 4],
+    pub count: usize,
+    pub width: usize,
+    pub height: usize,
+}
+/// Read on the sole supported CPU; IRQ exclusion serializes against early output.
+pub fn display_resources() -> Option<DisplayResources> {
+    let restore = ax_cpu::interrupt::irqs_enabled();
+    ax_cpu::interrupt::disable_irqs();
+    let result = FRAMEBUFFER.as_ref().map(|renderer| {
+        let surface = renderer.surface();
+        let mut buffers = [0; 4];
+        buffers[..surface.buffers.len()].copy_from_slice(&surface.buffers);
+        DisplayResources {
+            mailbox: surface.mailbox,
+            buffers,
+            count: surface.buffers.len(),
+            width: WIDTH,
+            height: HEIGHT,
         }
-        if self.escape == 2 {
-            if (0x40..=0x7e).contains(&byte) {
-                self.escape = 0;
-            }
-            return;
-        }
-        match byte {
-            0x1b => {
-                self.escape = 1;
-                return;
-            }
-            b'\r' => {
-                self.column = 0;
-                return;
-            }
-            b'\n' => {
-                self.newline();
-                return;
-            }
-            0..=31 | 127 => return,
-            _ => {}
-        }
-        if self.column == COLUMNS {
-            self.newline();
-        }
-        self.cells[self.row][self.column] = byte;
-        self.draw_cell(self.row, self.column, byte);
-        self.column += 1;
+    });
+    if restore {
+        ax_cpu::interrupt::enable_irqs();
     }
+    result
+}
+static RETIRED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// Called only after the runtime output sink and its first presentation succeed.
+pub fn retire_early_output() {
+    RETIRED.store(true, core::sync::atomic::Ordering::Release);
+}
+pub fn runtime_owns_display() -> bool {
+    RETIRED.load(core::sync::atomic::Ordering::Acquire)
 }

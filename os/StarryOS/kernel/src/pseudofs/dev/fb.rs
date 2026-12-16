@@ -61,24 +61,25 @@ struct VarScreenInfo {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::AnyBitPattern, bytemuck::NoUninit)]
 struct FixScreenInfo {
-    pub id: [u8; 16],       // Identification string, e.g., "TT Builtin"
-    pub smem_start: u64,    // Start of framebuffer memory (physical address)
-    pub smem_len: u32,      // Length of framebuffer memory
-    pub type_: u32,         // See FB_TYPE_*
-    pub type_aux: u32,      // Interleave for interleaved planes
-    pub visual: u32,        // See FB_VISUAL_*
-    pub xpanstep: u16,      // Zero if no hardware panning
-    pub ypanstep: u16,      // Zero if no hardware panning
-    pub ywrapstep: u16,     // Zero if no hardware ywrap
-    pub _padding0: u16,     // Explicit ABI alignment before line_length
-    pub line_length: u32,   // Length of a line in bytes
-    pub _padding1: u32,     // Explicit ABI alignment before mmio_start
-    pub mmio_start: u64,    // Start of Memory Mapped I/O (physical address)
-    pub mmio_len: u32,      // Length of Memory Mapped I/O
-    pub accel: u32,         // Indicate to driver which specific chip/card we have
-    pub capabilities: u16,  // See FB_CAP_*
+    pub id: [u8; 16],      // Identification string, e.g., "TT Builtin"
+    pub smem_start: usize, // Start of framebuffer memory (physical address)
+    pub smem_len: u32,     // Length of framebuffer memory
+    pub type_: u32,        // See FB_TYPE_*
+    pub type_aux: u32,     // Interleave for interleaved planes
+    pub visual: u32,       // See FB_VISUAL_*
+    pub xpanstep: u16,     // Zero if no hardware panning
+    pub ypanstep: u16,     // Zero if no hardware panning
+    pub ywrapstep: u16,    // Zero if no hardware ywrap
+    pub _padding0: u16,    // Explicit ABI alignment before line_length
+    pub line_length: u32,  // Length of a line in bytes
+    #[cfg(target_pointer_width = "64")]
+    pub _padding1: u32, // Explicit ABI alignment before mmio_start
+    pub mmio_start: usize, // Start of Memory Mapped I/O (physical address)
+    pub mmio_len: u32,     // Length of Memory Mapped I/O
+    pub accel: u32,        // Indicate to driver which specific chip/card we have
+    pub capabilities: u16, // See FB_CAP_*
     pub reserved: [u16; 2], // Reserved for future compatibility
-    pub _padding2: u16,     // Explicit tail bytes in the 64-bit ABI
+    pub _padding2: u16,    // Explicit tail bytes in the 64-bit ABI
 }
 
 async fn refresh_task() {
@@ -188,7 +189,7 @@ impl DeviceDriver for FrameBuffer {
                     let len = name.len().min(id.len() - 1);
                     id[..len].copy_from_slice(&name[..len]);
                 }
-                let smem_start = self.mapping.physical().start.as_usize() as u64;
+                let smem_start = self.mapping.physical().start.as_usize();
                 (arg as *mut FixScreenInfo)
                     .vm_write(
                         current,
@@ -204,6 +205,7 @@ impl DeviceDriver for FrameBuffer {
                             ywrapstep: 0,
                             _padding0: 0,
                             line_length: info.stride as u32,
+                            #[cfg(target_pointer_width = "64")]
                             _padding1: 0,
                             mmio_start: 0,
                             mmio_len: 0,
