@@ -1,16 +1,23 @@
 //! Output-only Luma FIRM framebuffer console, discovered from board resources.
 //! Pixel storage is rotated RGB8; firmware retains ownership of display scanout.
+mod font;
+
 use crate::{ArchTrait, boot_cell::BootCell};
 const WIDTH: usize = 400;
 const HEIGHT: usize = 240;
 const FRAME_BYTES: usize = WIDTH * HEIGHT * 3;
-const COLUMNS: usize = 64;
-const ROWS: usize = 28;
+const CELL_WIDTH: usize = 6;
+const CELL_HEIGHT: usize = 8;
+const COLUMNS: usize = WIDTH / CELL_WIDTH;
+const ROWS: usize = HEIGHT / CELL_HEIGHT;
+const X_PADDING: usize = (WIDTH - COLUMNS * CELL_WIDTH) / 2;
+const BACKGROUND: u8 = 0;
 struct Framebuffer {
     buffers: heapless::Vec<usize, 4>,
     row: usize,
     column: usize,
     escape: u8,
+    cells: [[u8; COLUMNS]; ROWS],
 }
 static FRAMEBUFFER: BootCell<Option<Framebuffer>> = BootCell::new(None);
 
@@ -89,6 +96,7 @@ pub(crate) fn initialize() -> bool {
             row: 0,
             column: 0,
             escape: 0,
+            cells: [[b' '; COLUMNS]; ROWS],
         })
     });
     let Some(mut framebuffer) = framebuffer else {
@@ -132,7 +140,7 @@ impl Framebuffer {
         for &base in &self.buffers {
             for channel in 0..3 {
                 // SAFETY: every buffer was validated against mapped VRAM;
-                // renderer bounds are x<384, y<224, offset+3<=FRAME_BYTES.
+                // renderer bounds are x<WIDTH, y<HEIGHT, offset+3<=FRAME_BYTES.
                 unsafe {
                     core::ptr::write_volatile((base + offset + channel) as *mut u8, value);
                 }
@@ -140,17 +148,50 @@ impl Framebuffer {
         }
     }
     fn clear_row(&mut self, row: usize) {
-        for x in 0..COLUMNS * 6 {
-            for y in row * 8..row * 8 + 8 {
-                self.pixel(x, y, 12);
+        self.cells[row].fill(b' ');
+        for x in 0..WIDTH {
+            for y in row * CELL_HEIGHT..(row + 1) * CELL_HEIGHT {
+                self.pixel(x, y, BACKGROUND);
             }
         }
     }
     fn newline(&mut self) {
-        self.row = (self.row + 1) % ROWS;
         self.column = 0;
-        self.clear_row(self.row);
+        if self.row + 1 < ROWS {
+            self.row += 1;
+            self.clear_row(self.row);
+        } else {
+            // Keep the newest output at the bottom. Repaint only changed
+            // cells; repeated log lines do not copy the whole VRAM surface.
+            for row in 0..ROWS - 1 {
+                for column in 0..COLUMNS {
+                    let byte = self.cells[row + 1][column];
+                    if self.cells[row][column] != byte {
+                        self.cells[row][column] = byte;
+                        self.draw_cell(row, column, byte);
+                    }
+                }
+            }
+            self.clear_row(ROWS - 1);
+        }
     }
+    fn draw_cell(&mut self, row: usize, column: usize, byte: u8) {
+        let glyph = font::glyph(byte);
+        for (x, bits) in glyph.into_iter().chain(core::iter::once(0)).enumerate() {
+            for y in 0..CELL_HEIGHT {
+                self.pixel(
+                    X_PADDING + column * CELL_WIDTH + x,
+                    row * CELL_HEIGHT + y,
+                    if bits & (1 << y) != 0 {
+                        220
+                    } else {
+                        BACKGROUND
+                    },
+                );
+            }
+        }
+    }
+
     fn put(&mut self, byte: u8) {
         // Consume ANSI CSI colours without rendering their numeric payload.
         if self.escape == 1 {
@@ -182,61 +223,8 @@ impl Framebuffer {
         if self.column == COLUMNS {
             self.newline();
         }
-        let glyph = glyph(byte.to_ascii_uppercase());
-        for (x, bits) in glyph.into_iter().chain(core::iter::once(0)).enumerate() {
-            for y in 0..8 {
-                self.pixel(
-                    self.column * 6 + x,
-                    self.row * 8 + y,
-                    if bits & (1 << y) != 0 { 220 } else { 12 },
-                );
-            }
-        }
+        self.cells[self.row][self.column] = byte;
+        self.draw_cell(self.row, self.column, byte);
         self.column += 1;
-    }
-}
-
-fn glyph(c: u8) -> [u8; 5] {
-    match c {
-        b'A' => [126, 9, 9, 9, 126],
-        b'B' => [127, 73, 73, 73, 54],
-        b'C' => [62, 65, 65, 65, 34],
-        b'D' => [127, 65, 65, 34, 28],
-        b'E' => [127, 73, 73, 73, 65],
-        b'F' => [127, 9, 9, 9, 1],
-        b'G' => [62, 65, 73, 73, 122],
-        b'H' => [127, 8, 8, 8, 127],
-        b'I' => [65, 65, 127, 65, 65],
-        b'J' => [32, 64, 65, 63, 1],
-        b'K' => [127, 8, 20, 34, 65],
-        b'L' => [127, 64, 64, 64, 64],
-        b'M' => [127, 2, 12, 2, 127],
-        b'N' => [127, 4, 8, 16, 127],
-        b'O' => [62, 65, 65, 65, 62],
-        b'P' => [127, 9, 9, 9, 6],
-        b'Q' => [62, 65, 81, 33, 94],
-        b'R' => [127, 9, 25, 41, 70],
-        b'S' => [70, 73, 73, 73, 49],
-        b'T' => [1, 1, 127, 1, 1],
-        b'U' => [63, 64, 64, 64, 63],
-        b'V' => [31, 32, 64, 32, 31],
-        b'W' => [63, 64, 56, 64, 63],
-        b'X' => [99, 20, 8, 20, 99],
-        b'Y' => [7, 8, 112, 8, 7],
-        b'Z' => [97, 81, 73, 69, 67],
-        b'0' => [62, 81, 73, 69, 62],
-        b'1' => [0, 66, 127, 64, 0],
-        b'2' => [98, 81, 73, 73, 70],
-        b'3' => [34, 65, 73, 73, 54],
-        b'4' => [24, 20, 18, 127, 16],
-        b'5' => [39, 69, 69, 69, 57],
-        b'6' => [60, 74, 73, 73, 48],
-        b'7' => [1, 113, 9, 5, 3],
-        b'8' => [54, 73, 73, 73, 54],
-        b'9' => [6, 73, 73, 41, 30],
-        b':' => [0, 54, 54, 0, 0],
-        b'-' => [8, 8, 8, 8, 8],
-        b' ' => [0; 5],
-        _ => [2, 1, 81, 9, 6],
     }
 }
