@@ -198,3 +198,23 @@ MMIO合并的查询缺陷阻断；该次不能算完整运行通过。最终完�
 最终新版本相同断言通过。QEMU不模拟真实显存带宽，不能据此报告刷新率提升。
 原xtask平台/HAL4包42项Clippy通过，修改相邻查询后someboot16项复查通过；
 ARM路径由实际原ARM构建与上述运行证明覆盖。
+
+
+### v6 FIRM交付
+
+原xtask Old 3DS配置构建通过。固件StarryOS-old3ds-display-v6.firm，
+9018368字节，SHA256 `208a777a9c70ba54f1793ecea52cfa03b24416bd48edc6d7476d3a028847dc73`。
+打包器分段/地址/BSS/摘要通过；Windows Get-FileHash独立复核一致。
+功能源码提交1de7850；本地开发固件，尚未获得v6实机性能反馈。
+
+### Linux滚屏说明的修正
+
+此前把Linux优势概括成“区域搬移滚屏”过于绝对。simplefb确实提供
+cfb_copyarea接口，但本次固定提交的fbcon.c:1086明确选择SCROLL_REDRAW，
+不能据接口存在就认定普通滚屏使用显存区域搬移或硬件加速。
+https://github.com/linux-3ds/linux/blob/7071ec29fd3ebd55d00a70cb6482e98d4702c5f2/drivers/video/fbdev/core/fbcon.c#L1080
+Linux依靠字体旋转缓存、批量glyph blit与直接写原生显存布局；
+fbcon_rotate.c会在字体/旋转改变时生成并复用fontbuffer。
+https://github.com/linux-3ds/linux/blob/7071ec29fd3ebd55d00a70cb6482e98d4702c5f2/drivers/video/fbdev/core/fbcon_rotate.c#L19
+当前Starry fb0仍有完整backing快照、整幅画面旋转和旧帧比较，
+并且D-cache保持关闭；Normal-NC修复没有消除这些差异。
