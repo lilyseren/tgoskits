@@ -268,3 +268,22 @@ retire the early renderer. CPU text rendering writes the original DMA backing,
 while the display driver alone presents to VRAM. ARM fb_fix_screeninfo uses
 native unsigned long fields and conditional LP64 padding.
 The delivered stdio-v3 image does not include this later handoff work.
+
+
+## Instruction-cache display checkpoint (2026-12-16)
+
+The assembly entry still requires MMU/I/D caches off and builds an uncached
+initial root. The final boot root honors Normal versus Uncached attributes;
+after its IRQ/FIQ-masked root/stack transfer, ax-cpu enables only SCTLR.I.
+SCTLR.C remains clear. This is not data-cache/DMA-coherency support.
+The untagged local TLB invalidation also invalidates instruction cache and
+branch prediction, covering executable virtual-address reuse on root changes.
+Original user-text publication still uses the original cache-maintenance API.
+DMA/cache callbacks reject SCTLR.C=1 rather than claiming missing maintenance.
+QEMU original Starry startup and fb0 user check pass; GDB reads SCTLR=0x00801001 (I=1,C=0). Physical execution/performance of this new cache checkpoint remain pending.
+
+Shared text rendering now permits batching vertical glyph runs and complete
+fills. The Luma adapter uses aligned volatile word stores when firmware buffers
+allow them, otherwise byte stores. All buffers stay retained, and only the
+display driver writes them after the original fb0/sink ownership transfer.
+No WC mapping, data caching, GPU acceleration or vertical sync is implied.

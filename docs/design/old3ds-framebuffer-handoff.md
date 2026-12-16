@@ -1,4 +1,4 @@
-# Old 3DS framebuffer 所有权移交（正在实现）
+# Old 3DS framebuffer 所有权移交与显示性能
 
 用户要求：早期屏幕输出继续使用现有路径，原 /dev/fb0 注册且通过新显示通道
 实际呈现后，内核接管屏幕，早期绘制停止；整屏纯黑、ASCII可读、向上滚动。
@@ -106,3 +106,41 @@ Linux对照固定于linux-3ds/linux提交7071ec29fd3ebd55d00a70cb6482e98d4702c5f
 - arch/arm/mm/proc-v6.S启用I/D缓存，缓存维护由原ARM后端完成。
 原始源码：https://github.com/linux-3ds/linux/tree/7071ec29fd3ebd55d00a70cb6482e98d4702c5f2
 本对照未实测Linux吞吐量；不能把Linux源码的配置当作本移植的运行证据。
+
+
+## v5 显示优化与指令缓存
+
+本次保持原fbdev刷新任务、TTY及GPU显示接口；没有变更原调度算法。
+
+| 层次 | 代码位置 | 本次职责 | 保留的边界 |
+| --- | --- | --- | --- |
+| 通用文本组件 | components/axfb-console | column/fill默认仍逐像素绘制，允许硬件批量覆盖 | 不包含CPU、物理地址、旋转或调度 |
+| ARM32架构 | components/axcpu/src/arch/arm | SCTLR.I启用；未标记地址空间切换时I-cache/TLB完整失效 | SCTLR.C仍关；不声称DMA数据缓存支持 |
+| ARM32启动适配 | platforms/someboot/src/arch/arm | Normal/Uncached属性如实传递；永久根切换后启用指令缓存 | assembly入口仍要求I/D缓存关闭，单核 |
+| 板级输出 | platforms/someboot/src/console/luma_framebuffer.rs | 8像素竖列打包24字节，按对齐u32写；清屏同样批量写 | 非对齐固件缓冲仍使用字节写；FDT物理资源不移动到CPU层 |
+| 原GPU内存 | os/arceos/modules/axgpu/src/backing.rs | DMA快照对齐后用volatile u32读取，保留前缀/尾部字节 | 不构造与用户mmap冲突的引用；不承诺原子整帧快照 |
+| 板级显示驱动 | drivers/ax-driver/src/display/luma.rs | 不变帧跳过旋转/显存写；变化帧按原生连续列及4像素小块更新 | 首次提交完整覆盖；handoff前不信任旧帧缓存；同步完成前DSB |
+
+已观察：原xtask RealView显示构建成功；原ELF在QEMU EB MPCore启动，
+原用户/init通过fb0正向检查。读取实际物理扫描缓冲并解码得到PASS，
+ACTIVE和RETIRED均为1，另由GDB读取SCTLR=0x00801001（I=1,C=0）。
+这是功能与寄存器证据，不是3DS刷新性能或真实cache时序证明。
+
+v4在Old 3DS的功能检查由用户确认；v5实机速度、扫描线、冷启动和长期稳定性待反馈。
+本次未实现WC显存映射、数据缓存、硬件双缓冲、VBlank、GPU加速或显示IRQ。
+当前/init有意每秒输出一行；应比较重绘/滚动的完成速度，而不是把行间隔当作LCD刷新率。
+
+
+### v5 交付证据
+
+`StarryOS-old3ds-display-v5.firm`：9018368字节，SHA256
+`27cd25e0ad8957f8cc989c54eb261940b42981d8563ea027292910d3fd6a8db8`。
+原xtask Old 3DS显示配置构建通过，FIRM四分段/BSS/地址边界及摘要校验通过，
+Windows独立Get-FileHash与打包器结果相同。
+
+定向静态检查：ax-cpu、someboot、axfb-console、ax-gpu全部62项通过；
+ax-driver含display的前45项通过。全驱动矩阵的sg2002-dwc2组合因离线缓存
+缺少bit-struct 0.3.2而中止，后16项未运行。此前缺少pbkdf2 0.13.0，
+经Windows下载并匹配Cargo.lock摘要后重跑驱动包；未更改TUN/代理。
+这不是完整驱动/内核矩阵通过声明。受影响的ARM显示由原内核两种板配置构建
+及QEMU原fb0路径覆盖。v5实机速度和稳定性仍待用户反馈。

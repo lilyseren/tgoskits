@@ -12,7 +12,7 @@ pub fn vector_base() -> crate::VirtAddr {
 /// Selects the low-vector runtime entry after its page alias is installed.
 ///
 /// # Safety
-/// Run in SVC mode with IRQ/FIQ masked, translation active and caches disabled.
+/// Run in SVC mode with IRQ/FIQ masked, translation active and the data cache disabled.
 /// The platform must retain the vector page alias at VA 0, mapped kernel entry
 /// code and a live aligned SVC stack, and install the runtime hooks before any
 /// exception can require them. User entry additionally retains its run boundary.
@@ -97,4 +97,29 @@ pub unsafe fn init_boot_trap() {
         init_trap();
         super::trap::BOOT_TRAPS = true;
     }
+}
+
+/// Enables the local instruction cache without enabling the data cache.
+///
+/// # Safety
+/// The boot owner runs privileged with IRQ/FIQ masked and valid translation.
+/// Executable memory uses Normal cacheable attributes, published instruction
+/// bytes, and retained mappings. D-cache must remain disabled until DMA and
+/// page-table cache maintenance are implemented. No secondary CPU is running.
+pub unsafe fn enable_instruction_cache() {
+    assert_eq!(super::registers::read_cpsr() & 0xdf, 0xd3);
+    super::asm::flush_icache_all();
+    let mut control: u32;
+    // SAFETY: the sole boot CPU owns SCTLR and the executable mappings.
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {v}, c1, c0, 0", v=out(reg) control, options(nostack));
+        assert!(
+            control & 1 != 0,
+            "instruction cache requires translated mappings"
+        );
+        assert_eq!(control & 4, 0, "ARM32 cached DMA is not implemented");
+        control |= 1 << 12;
+        core::arch::asm!("mcr p15, 0, {v}, c1, c0, 0", v=in(reg) control, options(nostack));
+    }
+    super::barrier::instruction_sync();
 }

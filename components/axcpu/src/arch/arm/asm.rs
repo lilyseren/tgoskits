@@ -70,7 +70,7 @@ pub fn read_user_page_table() -> PhysAddr {
 /// Installs TTBR0 without invalidating the TLB.
 ///
 /// # Safety
-/// Execute in privileged mode with IRQs disabled, TTBCR.N=0 and caches disabled.
+/// Execute in privileged mode with IRQs disabled, TTBCR.N=0 and the data cache disabled.
 /// The root must be 16 KiB aligned and alive, and retain all active code, stack,
 /// vectors and data mappings. The caller must invalidate stale translations.
 pub unsafe fn write_kernel_page_table(root: PhysAddr) {
@@ -92,13 +92,13 @@ pub unsafe fn write_user_page_table(root: PhysAddr) {
         write_kernel_page_table(root);
     }
 }
-/// Invalidates local translations and branch prediction; no remote CPU is covered.
+/// Invalidates local translations, instructions and branch prediction; no remote CPU is covered.
 /// The bootstrap backend deliberately performs a complete untagged invalidation.
 pub fn flush_tlb(_vaddr: Option<VirtAddr>) {
     data_sync_system();
     // SAFETY: these operations invalidate only local CPU translation state.
     unsafe {
-        asm!("mcr p15, 0, {zero}, c8, c7, 0", "mcr p15, 0, {zero}, c7, c5, 6", zero = in(reg) 0u32, options(nostack));
+        asm!("mcr p15, 0, {zero}, c8, c7, 0", "mcr p15, 0, {zero}, c7, c5, 0", "mcr p15, 0, {zero}, c7, c5, 6", zero = in(reg) 0u32, options(nostack));
     }
     data_sync_system();
     instruction_sync();
@@ -122,7 +122,7 @@ pub fn update_mmu_cache(address: VirtAddr) {
 /// Nonzero software tags cannot avoid the full-flush path on this backend.
 ///
 /// # Safety
-/// The caller owns the CPU with IRQs off, TTBCR.N=0 and caches disabled. The root
+/// The caller owns the CPU with IRQs off, TTBCR.N=0 and the data cache disabled. The root
 /// is live and 16 KiB aligned and retains the active kernel, vectors, stack and
 /// context mappings for the activation lease. Other CPUs are not affected.
 #[cfg(feature = "uspace")]

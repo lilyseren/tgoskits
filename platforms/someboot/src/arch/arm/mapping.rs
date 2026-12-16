@@ -179,7 +179,7 @@ pub(super) fn finish() -> ! {
         read: true,
         writable: true,
         executable: true,
-        mem_attr: MemAttributes::Uncached,
+        mem_attr: MemAttributes::Normal,
         ..Default::default()
     };
     let result = (|| {
@@ -222,7 +222,7 @@ pub(super) fn finish() -> ! {
             pte: PteConfig {
                 read: true,
                 executable: true,
-                mem_attr: MemAttributes::Uncached,
+                mem_attr: MemAttributes::Normal,
                 ..Default::default()
             },
             allow_huge: false,
@@ -264,6 +264,10 @@ pub(super) fn finish() -> ! {
     super::Arch::jump_to(final_entry as *const () as usize, stack)
 }
 fn final_entry() -> ! {
+    // SAFETY: the sole boot CPU owns the IRQ/FIQ-masked translated boundary;
+    // the final root retains Normal cacheable executable image/vector mappings.
+    // SCTLR.C remains clear, so DMA and page-table data still bypass D-cache.
+    unsafe { ax_cpu::boot::enable_instruction_cache() };
     super::trap::setup();
     crate::prime_entry()
 }

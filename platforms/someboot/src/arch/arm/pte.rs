@@ -21,11 +21,11 @@ impl PageTableEntry for Entry {
             MappingFlags::DEVICE,
             matches!(config.mem_attr, MemAttributes::Device),
         );
-        // Initial ARM11 integration keeps caches disabled. Do not create cached
-        // aliases merely because the generic boot policy requested Normal RAM.
+        // Instruction caching follows executable Normal mappings. Data caching
+        // remains disabled in SCTLR, including for cacheable Normal RAM.
         flags.set(
             MappingFlags::UNCACHED,
-            !matches!(config.mem_attr, MemAttributes::Device),
+            matches!(config.mem_attr, MemAttributes::Uncached),
         );
         Self(Pte::new_page(paddr, flags, is_huge))
     }
@@ -46,8 +46,10 @@ impl PageTableEntry for Entry {
             global: true,
             mem_attr: if flags.contains(MappingFlags::DEVICE) {
                 MemAttributes::Device
-            } else {
+            } else if flags.contains(MappingFlags::UNCACHED) {
                 MemAttributes::Uncached
+            } else {
+                MemAttributes::Normal
             },
         }
     }

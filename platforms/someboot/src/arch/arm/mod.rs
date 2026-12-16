@@ -131,8 +131,8 @@ impl ArchTrait for Arch {
         clock::ticks() as usize
     }
     fn dcache_range(_op: crate::DCacheOp, _addr: usize, _size: usize) {
-        // All ARM32 boot and runtime RAM mappings are explicitly uncached.
-        // Refuse an inherited cache-enabled regime rather than fake maintenance.
+        // SCTLR.C remains disabled even when SCTLR.I caches instructions.
+        // Refuse data caching rather than fake DMA/page-table maintenance.
         let control: u32;
         unsafe {
             core::arch::asm!("mrc p15, 0, {c}, c1, c0, 0", c=out(reg) control, options(nostack))
