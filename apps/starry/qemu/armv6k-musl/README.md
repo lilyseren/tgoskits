@@ -55,3 +55,7 @@ StarryOS ARM32 musl /init: libc TLS VFS fork exec wait PASS
 这是原内核应用集成证据，尚未接入正式 Starry 系统调用测试套件。
 不能据此宣称完整 Linux ABI、信号处理、pthread、vfork、动态链接、
 发行版启动或 Old 3DS 实机通过。独立设计/unsafe 审查仍待完成。
+
+资源限制扩展：同一 init 直接调用 ARM old_getrlimit(76)、ugetrlimit、
+setrlimit，检查八字节结构、旧接口饱和、软限制更新与恢复，以及 EFAULT 优先级。
+完整权限/并发与正式套件覆盖仍未完成。

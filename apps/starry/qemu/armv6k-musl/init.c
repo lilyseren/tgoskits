@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/auxv.h>
 #include <sys/stat.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -41,6 +42,23 @@ int main(int argc, char **argv)
     gid_t gid = getgid(), egid = getegid();
     if (uid == (uid_t)-1 || euid == (uid_t)-1 || gid == (gid_t)-1 || egid == (gid_t)-1 ||
         uid != euid || gid != egid) fail("credential queries");
+    unsigned limits[3] = {0, 0, 0xa5a5a5a5};
+    if (syscall(SYS_ugetrlimit, RLIMIT_CORE, limits) || limits[2] != 0xa5a5a5a5)
+        fail("ugetrlimit wire size");
+    unsigned saved[2] = {limits[0], limits[1]};
+    unsigned temporary[2] = {0, saved[1]};
+    if (syscall(SYS_setrlimit, RLIMIT_CORE, temporary) ||
+        syscall(SYS_ugetrlimit, RLIMIT_CORE, limits) || limits[0] != 0 ||
+        limits[1] != saved[1]) fail("setrlimit shared state");
+    if (syscall(SYS_setrlimit, RLIMIT_CORE, saved) ||
+        syscall(76 /* ARM old_getrlimit, omitted by musl headers */, RLIMIT_CORE, limits) ||
+        limits[0] != (saved[0] > 0x7fffffffU ? 0x7fffffffU : saved[0]) ||
+        limits[1] != (saved[1] > 0x7fffffffU ? 0x7fffffffU : saved[1]))
+        fail("old getrlimit clamp");
+    errno = 0;
+    if (syscall(SYS_setrlimit, 0xffffffffU, NULL) != -1 || errno != EFAULT)
+        fail("setrlimit copy before resource validation");
+    puts("ARM32 musl: native resource limits PASS");
     char *buffer = malloc(8192);
     if (!buffer) fail("malloc");
     memset(buffer, 0x5a, 8192);

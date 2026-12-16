@@ -190,6 +190,15 @@ pub fn handle_syscall(
         return SyscallRestart::Allowed;
     }
 
+    // The ARM syscalls enumeration omits Linux's obsolete old_getrlimit.
+    #[cfg(target_arch = "arm")]
+    if raw_sysno == 76 {
+        let result = sys_arm_getrlimit(current, uctx.arg0() as _, uctx.arg1() as _, true);
+        let value = result.unwrap_or_else(|err| -err.linux_errno().into_raw() as _);
+        uctx.set_retval(value as _);
+        return SyscallRestart::Allowed;
+    }
+
     let Some(sysno) = Sysno::new(raw_sysno) else {
         warn!("Invalid syscall number: {raw_sysno}");
         uctx.set_retval(-Errno::ENOSYS.into_raw() as _);
@@ -987,7 +996,9 @@ pub fn handle_syscall(
             uctx.arg3() as _,
         ),
         #[cfg(target_arch = "arm")]
-        Sysno::ugetrlimit | Sysno::setrlimit => Err(StarryError::Unsupported),
+        Sysno::ugetrlimit => sys_arm_getrlimit(current, uctx.arg0() as _, uctx.arg1() as _, false),
+        #[cfg(target_arch = "arm")]
+        Sysno::setrlimit => sys_arm_setrlimit(current, uctx.arg0() as _, uctx.arg1() as _),
 
         // mm
         Sysno::brk => sys_brk(current, uctx.arg0() as _),

@@ -91,3 +91,24 @@
 这些文档提供特定目标的运行方式，不代表每块已支持板卡都有同样能力，
 也不代表本地已重新执行过上游桌面案例。BusyBox/Buildroot、Alpine、桌面是
 用户环境选择，不能把更换 rootfs 等同于补齐内核 ABI 或板级驱动。
+
+## ARM32 资源限制接入
+
+三个原生接口复用 update_process_limit，原 prlimit64 也调用同一个内部策略函数。
+进程限制、凭据检查、更新锁与 RTTIME 通知仍由原实现持有。
+ARM32 入口读写八字节；旧查询饱和至 INT_MAX，新查询饱和至 UINT_MAX。
+setrlimit 先复制输入再校验资源；prlimit64 在 ARM32 上将不小于 UINT_MAX
+的值规范为无限，其他架构保持原行为。无限值没有存成有限 4294967295。
+尚待独立领域审查与正式 ARM 系统调用套件回归。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| getrlimit/ARM 76 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | old_getrlimit 查询，饱和到 INT_MAX，输出8字节 | sys_arm_getrlimit(legacy) → update_process_limit → 原 ProcessData | 无法确认 | 增强现有 musl init 的直接调用；正式套件未运行 |
+| ugetrlimit/ARM 191 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 原生无符号32位限制输出 | sys_arm_getrlimit → update_process_limit → 原 ProcessData | 无法确认 | 检查8字节输出与尾部保护字；正式套件未运行 |
+| setrlimit/ARM 75 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 先复制输入，验证限制后更新当前进程；UINT_MAX为无限 | sys_arm_setrlimit → update_process_limit → 原 rlimit_update | 无法确认 | 检查软限制更新/恢复与坏指针优先级；权限/并发待测 |
+| prlimit64/ARM 369、x86_64 302、AArch64/RISC-V64/LoongArch64 261 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 原32位内核将大于等于ULONG_MAX输入视为无限 | sys_prlimit64 → update_process_limit → 原凭据/限制锁；更新后复制输出 | 无法确认 | 原策略提取未改变非ARM分支；完整多架构运行待完成 |
+
+本批实际结果：原 xtask ARM 构建通过；原 QEMU 输出 native resource limits PASS，
+随后 libc TLS VFS fork exec wait PASS。cargo fmt、定向 rustfmt、diff --check 已执行。
+内核 Clippy 仍在 AArch64 首项缺少 musl C 工具链处阻塞；正式套件与实机未运行。
+没有宣称权限、并发或所有 prlimit64 边界已通过。

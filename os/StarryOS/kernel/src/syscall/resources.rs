@@ -5,6 +5,8 @@ use ax_memory_addr::PAGE_SIZE_4K;
 use ax_runtime::hal::time::TimeValue;
 use linux_raw_sys::general::{__kernel_old_timeval, RLIM_NLIMITS, RLIMIT_RTTIME, rlimit64, rusage};
 
+#[cfg(target_arch = "arm")]
+use crate::mm::VmMutPtr;
 use crate::{
     StarryError, StarryResult,
     mm::{UserPtr, VmPtr},
@@ -111,6 +113,42 @@ pub fn sys_prlimit64(
         Some(new_limit)
     };
 
+    let previous = update_process_limit(current, pid, resource, new_limit)?;
+
+    // Output is copied only after a successful validation/update. An output
+    // fault therefore reports EFAULT without rolling back a committed limit.
+    if let Some(old_limit) = old_limit.nullable() {
+        let old_limit = UserPtr::<rlimit64>::from(old_limit);
+        old_limit.write_field(current, offset_of!(rlimit64, rlim_cur), previous.current)?;
+        old_limit.write_field(current, offset_of!(rlimit64, rlim_max), previous.max)?;
+    }
+
+    Ok(0)
+}
+
+// Keep limit policy, credentials and locking shared by all ABI entry points.
+fn update_process_limit(
+    current: &UserTaskRef,
+    pid: u32,
+    resource: u32,
+    new_limit: Option<rlimit64>,
+) -> StarryResult<Rlimit> {
+    // Linux ARM32 stores native unsigned-long limits. prlimit64 values at or
+    // above ULONG_MAX represent infinity rather than finite 64-bit limits.
+    #[cfg(target_arch = "arm")]
+    let new_limit = new_limit.map(|limit| {
+        let native = |value: u64| {
+            if value >= u32::MAX as u64 {
+                u64::MAX
+            } else {
+                value
+            }
+        };
+        rlimit64 {
+            rlim_cur: native(limit.rlim_cur),
+            rlim_max: native(limit.rlim_max),
+        }
+    });
     let proc_data = if pid == 0 {
         current.as_thread().proc_data.clone()
     } else {
@@ -150,14 +188,58 @@ pub fn sys_prlimit64(
         proc_data.rlimit(resource)
     };
 
-    // Output is copied only after a successful validation/update. An output
-    // fault therefore reports EFAULT without rolling back a committed limit.
-    if let Some(old_limit) = old_limit.nullable() {
-        let old_limit = UserPtr::<rlimit64>::from(old_limit);
-        old_limit.write_field(current, offset_of!(rlimit64, rlim_cur), previous.current)?;
-        old_limit.write_field(current, offset_of!(rlimit64, rlim_max), previous.max)?;
-    }
+    Ok(previous)
+}
 
+/// ARM native unsigned-long limits use an eight-byte wire record.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_getrlimit(
+    current: &UserTaskRef,
+    resource: u32,
+    output: *mut u32,
+    legacy: bool,
+) -> StarryResult<isize> {
+    let value = update_process_limit(current, 0, resource, None)?;
+    let ceiling = if legacy {
+        i32::MAX as u64
+    } else {
+        u32::MAX as u64
+    };
+    output.cast::<[u32; 2]>().vm_write(
+        current,
+        [
+            value.current.min(ceiling) as u32,
+            value.max.min(ceiling) as u32,
+        ],
+    )?;
+    Ok(0)
+}
+
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_setrlimit(
+    current: &UserTaskRef,
+    resource: u32,
+    input: *const [u32; 2],
+) -> StarryResult<isize> {
+    // SAFETY: checked VM copying initializes the entire two-word record.
+    // Every bit pattern of [u32; 2] is valid; no user reference is retained.
+    let words = unsafe { input.vm_read_uninit(current)?.assume_init() };
+    let widen = |word: u32| {
+        if word == u32::MAX {
+            u64::MAX
+        } else {
+            u64::from(word)
+        }
+    };
+    update_process_limit(
+        current,
+        0,
+        resource,
+        Some(rlimit64 {
+            rlim_cur: widen(words[0]),
+            rlim_max: widen(words[1]),
+        }),
+    )?;
     Ok(0)
 }
 
