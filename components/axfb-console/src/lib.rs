@@ -9,6 +9,20 @@ pub trait Surface {
     fn height(&self) -> usize;
     /// `x` and `y` are strictly within the reported surface geometry.
     fn pixel(&mut self, x: usize, y: usize, gray: u8);
+    /// Writes a vertical run within the surface. Hardware layouts may batch it.
+    fn column(&mut self, x: usize, y: usize, gray: &[u8]) {
+        for (offset, &value) in gray.iter().enumerate() {
+            self.pixel(x, y + offset, value);
+        }
+    }
+    /// Fills all pixels, including the text viewport margins.
+    fn fill(&mut self, gray: u8) {
+        for y in 0..self.height() {
+            for x in 0..self.width() {
+                self.pixel(x, y, gray);
+            }
+        }
+    }
 }
 /// Text state owns both its cell storage and its output surface.
 pub struct TextConsole<S, D> {
@@ -49,11 +63,7 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
     }
     /// Clears the complete surface to RGB zero, including padding pixels.
     pub fn clear(&mut self) {
-        for y in 0..self.surface.height() {
-            for x in 0..self.surface.width() {
-                self.surface.pixel(x, y, 0);
-            }
-        }
+        self.surface.fill(0);
         self.cells.as_mut().fill(b' ');
         self.row = 0;
         self.column = 0;
@@ -67,10 +77,8 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
     }
     fn clear_row(&mut self, row: usize) {
         self.cells.as_mut()[row * self.columns..(row + 1) * self.columns].fill(b' ');
-        for y in row * CELL_HEIGHT..(row + 1) * CELL_HEIGHT {
-            for x in 0..self.surface.width() {
-                self.surface.pixel(x, y, 0);
-            }
+        for x in 0..self.surface.width() {
+            self.surface.column(x, row * CELL_HEIGHT, &[0; CELL_HEIGHT]);
         }
     }
     fn newline(&mut self) {
@@ -99,13 +107,11 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
             .chain(core::iter::once(0))
             .enumerate()
         {
-            for y in 0..CELL_HEIGHT {
-                self.surface.pixel(
-                    padding + column * CELL_WIDTH + x,
-                    row * CELL_HEIGHT + y,
-                    if bits & (1 << y) != 0 { 220 } else { 0 },
-                );
-            }
+            let gray = core::array::from_fn::<_, CELL_HEIGHT, _>(|y| {
+                if bits & (1 << y) != 0 { 220 } else { 0 }
+            });
+            self.surface
+                .column(padding + column * CELL_WIDTH + x, row * CELL_HEIGHT, &gray);
         }
     }
     fn put(&mut self, byte: u8) {

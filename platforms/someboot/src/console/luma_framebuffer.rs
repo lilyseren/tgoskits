@@ -150,6 +150,52 @@ impl Surface for EarlySurface {
     fn height(&self) -> usize {
         HEIGHT
     }
+    fn fill(&mut self, gray: u8) {
+        let word = u32::from_ne_bytes([gray; 4]);
+        for &base in &self.buffers {
+            if base & 3 == 0 {
+                for offset in (0..FRAME_BYTES).step_by(4) {
+                    // SAFETY: the boot owner retains the entire validated buffer;
+                    // base and offset are aligned, and FRAME_BYTES is a multiple of 4.
+                    unsafe { core::ptr::write_volatile((base + offset) as *mut u32, word) };
+                }
+            } else {
+                for offset in 0..FRAME_BYTES {
+                    // SAFETY: byte stores also support unaligned firmware buffers.
+                    unsafe { core::ptr::write_volatile((base + offset) as *mut u8, gray) };
+                }
+            }
+        }
+    }
+    fn column(&mut self, x: usize, y: usize, gray: &[u8]) {
+        assert!(x < WIDTH && y <= HEIGHT && gray.len() <= HEIGHT - y);
+        if gray.len() != 8 {
+            for (offset, &value) in gray.iter().enumerate() {
+                self.pixel(x, y + offset, value);
+            }
+            return;
+        }
+        let target = (x * HEIGHT + HEIGHT - y - gray.len()) * 3;
+        let packed = core::array::from_fn::<_, 24, _>(|i| gray[7 - i / 3]);
+        for &base in &self.buffers {
+            if (base + target) & 3 == 0 {
+                for (index, bytes) in packed.chunks_exact(4).enumerate() {
+                    let value = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                    // SAFETY: this checked eight-pixel column lies within the
+                    // permanently mapped buffer; the word address is aligned.
+                    // The existing boot console owner excludes concurrent writers.
+                    unsafe {
+                        core::ptr::write_volatile((base + target + index * 4) as *mut u32, value);
+                    }
+                }
+            } else {
+                for (index, &value) in packed.iter().enumerate() {
+                    // SAFETY: the same validated span is byte-addressable.
+                    unsafe { core::ptr::write_volatile((base + target + index) as *mut u8, value) };
+                }
+            }
+        }
+    }
     fn pixel(&mut self, x: usize, y: usize, value: u8) {
         let offset = (x * HEIGHT + HEIGHT - 1 - y) * 3;
         for &base in &self.buffers {

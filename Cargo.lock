@@ -944,6 +944,7 @@ dependencies = [
  "arm-smmu-v3",
  "ax-alloc",
  "ax-arm-pl031",
+ "ax-cpu",
  "ax-crate-interface",
  "ax-lazyinit",
  "ax-memory-addr",

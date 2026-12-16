@@ -26,6 +26,7 @@ struct LumaDisplay {
     current: Option<DisplayState>,
     staging: Vec<u8>,
     previous: Vec<u8>,
+    rotated: Vec<u8>,
     cache_valid: bool,
 }
 fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
@@ -53,6 +54,7 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
             current: None,
             staging: vec![0; size],
             previous: vec![0; size],
+            rotated: vec![0; size],
             cache_valid: false,
         },
         dma,
@@ -74,35 +76,66 @@ impl LumaDisplay {
         let height = self.resources.height;
         let stride = width * 3;
         let runtime_owns = someboot::console::luma_framebuffer::runtime_owns_display();
-        for y in 0..height {
-            let row = y * stride..(y + 1) * stride;
-            if self.cache_valid
-                && runtime_owns
-                && self.staging[row.clone()] == self.previous[row.clone()]
-            {
-                continue;
+        // An unchanged logical frame needs no transpose, VRAM traffic, or cache
+        // copy. The shared fbdev refresh task can still observe userspace mmap.
+        if self.cache_valid && runtime_owns && self.staging == self.previous {
+            return;
+        }
+        for x in 0..width {
+            for native_y in 0..height {
+                let source = (height - 1 - native_y) * stride + x * 3;
+                let target = (x * height + native_y) * 3;
+                self.rotated[target..target + 3].copy_from_slice(&self.staging[source..source + 3]);
             }
-            // The boot console shares only the preparation interval. On this
-            // single-CPU backend IRQ exclusion prevents concurrent VRAM stores;
-            // after handoff this display driver is the sole physical writer.
+            // A physical column is contiguous in the native scanout layout.
+            // Limit IRQ exclusion to one column, retaining early-writer exclusion
+            // before handoff. Runtime owns all physical buffers after retirement.
             let _guard = PreemptIrqSaveGuard::new();
-            for x in 0..width {
-                let source = y * stride + x * 3;
-                let target = (x * height + height - 1 - y) * 3;
+            for native_y in (0..height).step_by(4) {
+                let target = (x * height + native_y) * 3;
+                let source_y = height - native_y - 4;
+                let changed = !self.cache_valid
+                    || !runtime_owns
+                    || (0..4).any(|dy| {
+                        let source = (source_y + dy) * stride + x * 3;
+                        self.staging[source..source + 3] != self.previous[source..source + 3]
+                    });
+                if !changed {
+                    continue;
+                }
                 for &base in &self.resources.buffers[..self.resources.count] {
-                    for channel in 0..3 {
-                        // SAFETY: the boot owner validated and permanently mapped
-                        // every buffer. Checked fixed geometry bounds this pixel.
-                        unsafe {
-                            core::ptr::write_volatile(
-                                (base + target + channel) as *mut u8,
-                                self.staging[source + channel],
-                            );
+                    let pixels = &self.rotated[target..target + 12];
+                    if (base + target) & 3 == 0 {
+                        for (index, bytes) in pixels.chunks_exact(4).enumerate() {
+                            let value =
+                                u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                            // SAFETY: retained buffers cover fixed 400x240 RGB8;
+                            // aligned words lie inside this validated 12-byte run.
+                            // No Rust references to device memory are created.
+                            unsafe {
+                                core::ptr::write_volatile(
+                                    (base + target + index * 4) as *mut u32,
+                                    value,
+                                );
+                            }
+                        }
+                    } else {
+                        for (index, &value) in pixels.iter().enumerate() {
+                            // SAFETY: byte stores support unaligned firmware buffers.
+                            unsafe {
+                                core::ptr::write_volatile(
+                                    (base + target + index) as *mut u8,
+                                    value,
+                                );
+                            }
                         }
                     }
                 }
             }
         }
+        // Publish all physical stores before reporting synchronous completion.
+        // This ARM-only adapter retains the CPU backend's D-cache-off contract.
+        ax_cpu::barrier::data_sync_system();
         self.previous.copy_from_slice(&self.staging);
         self.cache_valid = runtime_owns;
     }

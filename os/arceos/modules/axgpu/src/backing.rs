@@ -117,11 +117,23 @@ impl DmaFramebuffer {
         let bytes = self.bytes.lock();
         bytes.complete_for_cpu(offset..offset + count);
         let ptr = bytes.as_ptr().as_ptr();
-        for (index, slot) in output[..count].iter_mut().enumerate() {
-            // SAFETY: the DMA allocation remains mapped while `bytes` is held;
-            // the checked range is within its length. Volatile access does not
-            // create a Rust reference that aliases a userspace mmap.
-            *slot = unsafe { core::ptr::read_volatile(ptr.add(offset + index)) };
+        let mut index = 0;
+        while index < count && (ptr as usize + offset + index) & 3 != 0 {
+            // SAFETY: the retained allocation covers the checked byte range.
+            output[index] = unsafe { core::ptr::read_volatile(ptr.add(offset + index)) };
+            index += 1;
+        }
+        while count - index >= 4 {
+            // SAFETY: this aligned word lies inside the retained DMA RAM allocation.
+            // Volatile raw reads create no references that alias a userspace mmap.
+            let word = unsafe { core::ptr::read_volatile(ptr.add(offset + index).cast::<u32>()) };
+            output[index..index + 4].copy_from_slice(&word.to_ne_bytes());
+            index += 4;
+        }
+        while index < count {
+            // SAFETY: the remaining bytes lie within the same checked range.
+            output[index] = unsafe { core::ptr::read_volatile(ptr.add(offset + index)) };
+            index += 1;
         }
         count
     }
