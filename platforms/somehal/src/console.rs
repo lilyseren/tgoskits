@@ -20,18 +20,18 @@ static OUTPUT_SINK: OnceLock<fn(&[u8]) -> usize> = OnceLock::new();
 
 /// Publishes an IRQ-safe output owner after its first display presentation.
 /// The callback is permanent, nonblocking, and must retain all output storage.
-pub fn install_output_sink(sink: fn(&[u8]) -> usize) -> Result<(), ()> {
-    CONSOLE.get().ok_or(())?;
+pub fn install_output_sink(sink: fn(&[u8]) -> usize) -> Result<(), ConsoleHandoffError> {
+    CONSOLE.get().ok_or(ConsoleHandoffError::InvalidState)?;
     ACCESS
         .with_early_access(|| {
             let installed = OUTPUT_SINK.call_once(|| sink);
             if core::ptr::fn_addr_eq(*installed, sink) {
                 Ok(())
             } else {
-                Err(())
+                Err(ConsoleHandoffError::InvalidState)
             }
         })
-        .ok_or(())?
+        .ok_or(ConsoleHandoffError::InvalidState)?
 }
 
 enum Console {
