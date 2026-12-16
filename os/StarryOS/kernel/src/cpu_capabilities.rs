@@ -34,7 +34,17 @@ pub const fn elf_hwcap() -> usize {
 
         RISCV_COMPAT_HWCAP_IMAFDC
     }
-    #[cfg(not(any(target_arch = "loongarch64", target_arch = "riscv64")))]
+    #[cfg(target_arch = "arm")]
+    {
+        // The supported ARMv6K backend saves/restores the user TPIDRURO register.
+        // Do not advertise unvalidated VFP or other optional user capabilities.
+        1 << 15 // Linux HWCAP_TLS
+    }
+    #[cfg(not(any(
+        target_arch = "loongarch64",
+        target_arch = "riscv64",
+        target_arch = "arm"
+    )))]
     {
         0
     }
@@ -62,5 +72,17 @@ pub const fn riscv_hwprobe(key: i64) -> Option<u64> {
         | RISCV_HWPROBE_KEY_MISALIGNED_SCALAR_PERF
         | RISCV_HWPROBE_KEY_MISALIGNED_VECTOR_PERF => Some(0),
         _ => None,
+    }
+}
+
+/// NUL-terminated Linux platform name, when required by this user ABI.
+pub const fn elf_platform() -> Option<&'static [u8]> {
+    #[cfg(target_arch = "arm")]
+    {
+        Some(b"v6l\0")
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        None
     }
 }

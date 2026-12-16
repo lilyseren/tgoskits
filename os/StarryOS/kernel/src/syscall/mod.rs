@@ -175,6 +175,21 @@ pub fn handle_syscall(
     // enabled check and does not collect the six arguments.
     trace_sys_enter(uctx, raw_sysno as i64);
 
+    // ARM private EABI calls are outside the generic Sysno enumeration. Keep
+    // them after the original seccomp gate and raw syscall entry tracepoint.
+    #[cfg(target_arch = "arm")]
+    if matches!(raw_sysno, 0x0f0005 | 0x0f0006) {
+        let result = if raw_sysno == 0x0f0005 {
+            let tls = uctx.arg0();
+            uctx.set_tls(tls);
+            0
+        } else {
+            uctx.tls()
+        };
+        uctx.set_retval(result);
+        return SyscallRestart::Allowed;
+    }
+
     let Some(sysno) = Sysno::new(raw_sysno) else {
         warn!("Invalid syscall number: {raw_sysno}");
         uctx.set_retval(-Errno::ENOSYS.into_raw() as _);
@@ -504,6 +519,15 @@ pub fn handle_syscall(
             uctx.arg2() as _,
         ),
         Sysno::lseek => sys_lseek(uctx.arg0() as _, uctx.arg1() as _, uctx.arg2() as _),
+        #[cfg(target_arch = "arm")]
+        Sysno::_llseek => sys_arm_llseek(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+            uctx.arg4() as _,
+        ),
         Sysno::truncate => sys_truncate(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::ftruncate => sys_ftruncate(uctx.arg0() as _, uctx.arg1() as _),
         #[cfg(not(target_arch = "arm"))]
@@ -949,7 +973,21 @@ pub fn handle_syscall(
             (uctx.arg5() as i64) << 12,
         ),
         #[cfg(target_arch = "arm")]
-        Sysno::fstatat64 | Sysno::ugetrlimit | Sysno::setrlimit => Err(StarryError::Unsupported),
+        Sysno::stat64 => sys_arm_stat64(current, uctx.arg0() as _, uctx.arg1() as _, false),
+        #[cfg(target_arch = "arm")]
+        Sysno::lstat64 => sys_arm_stat64(current, uctx.arg0() as _, uctx.arg1() as _, true),
+        #[cfg(target_arch = "arm")]
+        Sysno::fstat64 => sys_arm_fstat64(current, uctx.arg0() as _, uctx.arg1() as _),
+        #[cfg(target_arch = "arm")]
+        Sysno::fstatat64 => sys_arm_fstatat64(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::ugetrlimit | Sysno::setrlimit => Err(StarryError::Unsupported),
 
         // mm
         Sysno::brk => sys_brk(current, uctx.arg0() as _),
@@ -1172,9 +1210,9 @@ pub fn handle_syscall(
             uctx.arg0() as _, // args_ptr
             uctx.arg1() as _, // args_size
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::fork => sys_fork(current, uctx),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::vfork => sys_vfork(current, uctx),
         Sysno::unshare => sys_unshare(current, uctx.arg0() as _),
         Sysno::setns => sys_setns(current, uctx.arg0() as _, uctx.arg1() as _),
@@ -1276,9 +1314,17 @@ pub fn handle_syscall(
 
         // sys
         Sysno::getuid => sys_getuid(current),
+        #[cfg(target_arch = "arm")]
+        Sysno::getuid32 => sys_getuid(current),
         Sysno::geteuid => sys_geteuid(current),
+        #[cfg(target_arch = "arm")]
+        Sysno::geteuid32 => sys_geteuid(current),
         Sysno::getgid => sys_getgid(current),
+        #[cfg(target_arch = "arm")]
+        Sysno::getgid32 => sys_getgid(current),
         Sysno::getegid => sys_getegid(current),
+        #[cfg(target_arch = "arm")]
+        Sysno::getegid32 => sys_getegid(current),
         Sysno::setuid => sys_setuid(current, uctx.arg0() as _),
         Sysno::setgid => sys_setgid(current, uctx.arg0() as _),
         Sysno::getresuid => sys_getresuid(

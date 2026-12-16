@@ -158,6 +158,21 @@ pub fn sys_writev(
 }
 
 pub fn sys_lseek(fd: c_int, offset: __kernel_off_t, whence: c_int) -> StarryResult<isize> {
+    #[cfg(target_pointer_width = "32")]
+    let offset = i64::from(offset);
+    let position = seek_position(fd, offset, whence)?;
+    #[cfg(target_pointer_width = "32")]
+    {
+        isize::try_from(position).map_err(|_| Errno::EOVERFLOW.into())
+    }
+    #[cfg(target_pointer_width = "64")]
+    {
+        Ok(position as isize)
+    }
+}
+
+/// Keeps the original descriptor-specific seek implementation at full width.
+fn seek_position(fd: c_int, offset: i64, whence: c_int) -> StarryResult<u64> {
     debug!("sys_lseek <= {fd} {offset} {whence}");
     let any_file = get_file_like(fd)?;
     let pos = match whence {
@@ -178,11 +193,11 @@ pub fn sys_lseek(fd: c_int, offset: __kernel_off_t, whence: c_int) -> StarryResu
     // through to ESPIPE.
     if let Ok(f) = File::from_fd(fd) {
         let off = f.inner().seek(pos)?;
-        return Ok(off as _);
+        return Ok(off);
     }
 
     if let Ok(mq) = any_file.clone().downcast_arc::<MqDescriptor>() {
-        return Ok(mq.seek_status(pos)? as _);
+        return Ok(mq.seek_status(pos)?);
     }
 
     if let Ok(d) = any_file.clone().downcast_arc::<Directory>() {
@@ -206,10 +221,28 @@ pub fn sys_lseek(fd: c_int, offset: __kernel_off_t, whence: c_int) -> StarryResu
         }
         position.cursor = DirectoryCursor::new(new_pos);
         position.read_state = None;
-        return Ok(new_pos as _);
+        return Ok(new_pos);
     }
 
-    Ok(any_file.seek(pos)? as _)
+    any_file.seek(pos)
+}
+
+/// Linux ARM _llseek transports the 64-bit result through user memory.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_llseek(
+    current: &UserTaskRef,
+    fd: c_int,
+    high: u32,
+    low: u32,
+    result: *mut i64,
+    whence: c_int,
+) -> StarryResult<isize> {
+    let offset = ((u64::from(high) << 32) | u64::from(low)) as i64;
+    let position = seek_position(fd, offset, whence)? as i64;
+    // Linux updates the open file position before copying the output; EFAULT
+    // does not roll back that state. Use the original checked user-memory API.
+    result.vm_write(current, position)?;
+    Ok(0)
 }
 
 pub fn sys_truncate(

@@ -735,7 +735,7 @@ pub fn sys_clone(
     args.do_clone(current, uctx)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_fork(
     current: &crate::task::UserTaskRef,
     uctx: &UserContext,
@@ -743,7 +743,7 @@ pub fn sys_fork(
     sys_clone(current, uctx, SIGCHLD, 0, 0, 0, 0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_vfork(
     current: &crate::task::UserTaskRef,
     uctx: &UserContext,

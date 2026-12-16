@@ -195,6 +195,14 @@ fn app_stack_region(args: &[String], envs: &[String], auxv: &[AuxEntry], sp: usi
         sp - data.len()
     };
 
+    let platform_pos = if auxv
+        .iter()
+        .any(|entry| entry.get_type() == AuxType::PLATFORM)
+    {
+        None
+    } else {
+        crate::cpu_capabilities::elf_platform().map(&mut push)
+    };
     let random_str_pos = push(b"0123456789abcdef");
     let envs_slice: Vec<_> = envs
         .iter()
@@ -219,7 +227,11 @@ fn app_stack_region(args: &[String], envs: &[String], auxv: &[AuxEntry], sp: usi
     let has_execfn = auxv.iter().any(|entry| entry.get_type() == AuxType::EXECFN);
     // Count bytes rather than the parity of LP64 words. On ARM32 an auxv
     // entry is eight bytes, so its entry count also affects 16-byte alignment.
-    let auxiliary_entries = auxv.len() + 1 + usize::from(!has_random) + usize::from(!has_execfn);
+    let auxiliary_entries = auxv.len()
+        + 1
+        + usize::from(!has_random)
+        + usize::from(!has_execfn)
+        + usize::from(platform_pos.is_some());
     let metadata_bytes = (envs.len() + args.len() + 3) * size_of::<usize>()
         + auxiliary_entries * size_of::<AuxEntry>();
     let metadata_padding = (16 - metadata_bytes % 16) % 16;
@@ -235,6 +247,9 @@ fn app_stack_region(args: &[String], envs: &[String], auxv: &[AuxEntry], sp: usi
     }
     if !has_random {
         push(AuxEntry::new(AuxType::RANDOM, random_str_pos).as_bytes());
+    }
+    if let Some(platform_pos) = platform_pos {
+        push(AuxEntry::new(AuxType::PLATFORM, platform_pos).as_bytes());
     }
     push(auxv.as_bytes());
 

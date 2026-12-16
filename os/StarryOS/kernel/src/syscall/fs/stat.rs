@@ -707,3 +707,104 @@ mod access_tests {
         ));
     }
 }
+
+/// Native ARM EABI stat64 serialization; never truncate through legacy `stat`.
+#[cfg(target_arch = "arm")]
+fn write_arm_stat64(
+    current: &crate::task::UserTaskRef,
+    user: *mut linux_raw_sys::general::stat64,
+    value: crate::file::Kstat,
+) -> StarryResult<()> {
+    use linux_raw_sys::general::stat64;
+    const _: () = {
+        assert!(size_of::<stat64>() == 104);
+        assert!(offset_of!(stat64, st_size) == 48);
+        assert!(offset_of!(stat64, st_blocks) == 64);
+        assert!(offset_of!(stat64, st_ino) == 96);
+    };
+    let mut bytes = [0_u8; size_of::<stat64>()];
+    UserPtr::from(user).write_abi_fields(current, &mut bytes, |fields| {
+        fields.put_field(offset_of!(stat64, st_dev), &value.dev)?;
+        fields.put_field(offset_of!(stat64, __st_ino), &(value.ino as u32))?;
+        fields.put_field(offset_of!(stat64, st_mode), &value.mode)?;
+        fields.put_field(offset_of!(stat64, st_nlink), &value.nlink)?;
+        fields.put_field(offset_of!(stat64, st_uid), &value.uid)?;
+        fields.put_field(offset_of!(stat64, st_gid), &value.gid)?;
+        fields.put_field(offset_of!(stat64, st_rdev), &value.rdev.0)?;
+        fields.put_field(offset_of!(stat64, st_size), &(value.size as i64))?;
+        fields.put_field(offset_of!(stat64, st_blksize), &value.blksize)?;
+        fields.put_field(offset_of!(stat64, st_blocks), &value.blocks)?;
+        fields.put_field(
+            offset_of!(stat64, st_atime),
+            &(value.atime.as_secs() as u32),
+        )?;
+        fields.put_field(
+            offset_of!(stat64, st_atime_nsec),
+            &value.atime.subsec_nanos(),
+        )?;
+        fields.put_field(
+            offset_of!(stat64, st_mtime),
+            &(value.mtime.as_secs() as u32),
+        )?;
+        fields.put_field(
+            offset_of!(stat64, st_mtime_nsec),
+            &value.mtime.subsec_nanos(),
+        )?;
+        fields.put_field(
+            offset_of!(stat64, st_ctime),
+            &(value.ctime.as_secs() as u32),
+        )?;
+        fields.put_field(
+            offset_of!(stat64, st_ctime_nsec),
+            &value.ctime.subsec_nanos(),
+        )?;
+        fields.put_field(offset_of!(stat64, st_ino), &value.ino)?;
+        Ok(())
+    })
+}
+
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_fstat64(
+    current: &crate::task::UserTaskRef,
+    fd: i32,
+    statbuf: *mut linux_raw_sys::general::stat64,
+) -> StarryResult<isize> {
+    write_arm_stat64(current, statbuf, resolve_fd(fd)?.stat()?)?;
+    Ok(0)
+}
+
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_stat64(
+    current: &crate::task::UserTaskRef,
+    path: *const c_char,
+    statbuf: *mut linux_raw_sys::general::stat64,
+    nofollow: bool,
+) -> StarryResult<isize> {
+    sys_arm_fstatat64(
+        current,
+        linux_raw_sys::general::AT_FDCWD,
+        path,
+        statbuf,
+        if nofollow { AT_SYMLINK_NOFOLLOW } else { 0 },
+    )
+}
+
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_fstatat64(
+    current: &crate::task::UserTaskRef,
+    dirfd: i32,
+    path: *const c_char,
+    statbuf: *mut linux_raw_sys::general::stat64,
+    flags: u32,
+) -> StarryResult<isize> {
+    // Linux v6.6 takes a filename before VFS flag validation. NULL is not the
+    // later Linux 6.11 AT_EMPTY_PATH extension. Resolve through the original VFS.
+    let path = vm_load_path_string(current, path)?;
+    const VALID: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
+    if flags & !VALID != 0 {
+        return Err(StarryError::InvalidInput);
+    }
+    let location = resolve_at(dirfd, Some(&path), flags)?;
+    write_arm_stat64(current, statbuf, location.stat()?)?;
+    Ok(0)
+}
