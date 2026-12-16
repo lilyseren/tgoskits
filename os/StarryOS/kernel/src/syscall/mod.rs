@@ -436,14 +436,14 @@ pub fn handle_syscall(
         ),
 
         // fd ops
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::open => sys_open(
             current,
             uctx.arg0() as _,
             uctx.arg1() as _,
             uctx.arg2() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::creat => sys_creat(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::openat => sys_openat(
             current,

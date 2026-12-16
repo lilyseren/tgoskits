@@ -28,3 +28,11 @@ Observed on QEMU ARM11: the original kernel enters user space at 0x10054, the
 program writes its line, and the original nanosleep/timer/scheduler path wakes
 it to repeat. This covers an actual user process, not full libc, signals,
 exec/fork/exit coverage, shell compatibility or Old 3DS hardware startup.
+
+## Optional framebuffer ABI check
+
+`python3 apps/starry/qemu/armv6k-init/build.py --fb0-check` creates the separate
+`target/user/armv6k-fb0-init/initramfs.cpio`. It exercises native ARM open,
+read, write and framebuffer information ioctls before repeating its PASS line.
+The default minimal init archive remains unchanged. This positive-path check
+does not establish complete Linux syscall compatibility.

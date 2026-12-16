@@ -486,7 +486,7 @@ pub fn sys_openat2(
 ///
 /// Return its index in the file table (`fd`). Return `EMFILE` if it already
 /// has the maximum number of files open.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_open(
     current: &crate::task::UserTaskRef,
     path: *const c_char,
@@ -496,7 +496,7 @@ pub fn sys_open(
     sys_openat(current, AT_FDCWD as _, path, flags, mode)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_creat(
     current: &crate::task::UserTaskRef,
     path: *const c_char,

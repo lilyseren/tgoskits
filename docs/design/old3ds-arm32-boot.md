@@ -95,3 +95,10 @@ Enter user space及持续write/nanosleep，断言NO_IRQ_CONSOLE_REGRESSION_PASS�
 
 原xtask ARM32 Old 3DS构建通过；完整kernel Clippy矩阵仍交接后续验证，
 本次不将编译或QEMU结果称为3DS实机通过。
+
+## 第三版实机成功（用户确认）
+
+用户确认SHA-256 5bd39fafc1ac7c690113769ef071fb33fc0fb2aac05d16b0d6318583c60ff9a4
+的stdio-v3在Old 3DS上“都很好，成功运行到init正常运行”。这确认原Starry
+的首ARM32用户进程及当前屏幕/stdio运行；不推定exit/reaping、shell、完整ABI
+或随后新增fb0接管路径已获实机确认。

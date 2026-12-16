@@ -81,3 +81,28 @@ ScreenConsoleIf输出sink；原TTY framebuffer文本后端与66x30窗口尺寸�
 已知需关注：初始GPU默认scanout可能清屏；早期/显示准备阶段按单CPU IRQ
 排他写VRAM；退休后必须只经显示驱动呈现。CPU framebuffer每帧先完整拷贝
 到staging，读失败时不触碰旧物理图像；仅回写变化行。无3D/模式切换/硬件输入。
+
+
+## v4 实际验证与性能反馈（2026-12-16）
+
+原 xtask ARM 构建与 QEMU framebuffer 路径通过：实际扫描缓冲中持续出现
+`StarryOS ARM32 /init: fb0 open/read/write/ioctl PASS`，
+内核 framebuffer ACTIVE 和 early RETIRED 均为 true。原用户程序调用 ARM
+open(5)、read(3)、write(4)、ioctl(54)，核对固定400x240/RGB888、
+ARM32 fb_fix_screeninfo.smem_len offset20、line_length offset44，
+并执行 close(6)。先前 open 返回未实现，修复仅为启用既有 sys_open/sys_creat
+包装，继续委托原 sys_openat，不另写 VFS。creat 和完整错误/标志语义未验证。
+
+v4 FIRM 大小9010176字节，SHA256
+`b3a4bf451adeee31aec7c2b4ed00ae0fe15027698ac8f4633ba10dc7c152907d`。
+用户实机确认同一 PASS 文本持续输出；同时指出早期控制台和fb0都明显缓慢，
+可见刷新扫描线。实机通过功能检查不代表显示性能合格或无撕裂。
+共享显示/平台6包的xtask Clippy共28项通过；完整kernel矩阵与独立unsafe审查仍待完成。
+
+Linux对照固定于linux-3ds/linux提交7071ec29fd3ebd55d00a70cb6482e98d4702c5f2：
+- arch/arm/boot/dts/nintendo3ds.dtsi声明240x400、stride720的原生simple-framebuffer。
+- nintendo3ds_ctr.dts通过fbcon=rotate:1旋转文字。
+- drivers/video/fbdev/simplefb.c使用ioremap_wc和cfb批量绘制/区域搬移。
+- arch/arm/mm/proc-v6.S启用I/D缓存，缓存维护由原ARM后端完成。
+原始源码：https://github.com/linux-3ds/linux/tree/7071ec29fd3ebd55d00a70cb6482e98d4702c5f2
+本对照未实测Linux吞吐量；不能把Linux源码的配置当作本移植的运行证据。

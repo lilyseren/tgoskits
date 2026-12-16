@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Build a freestanding ELF32 /init and its standard newc initramfs."""
+import argparse
 from pathlib import Path
 import subprocess
 
 src = Path(__file__).resolve().parent
 root = src.parents[3]
-out = root / 'target/user/armv6k-init'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--fb0-check', action='store_true')
+args = parser.parse_args()
+out = root / ('target/user/armv6k-fb0-init' if args.fb0_check else 'target/user/armv6k-init')
 out.mkdir(parents=True, exist_ok=True)
-subprocess.run(['arm-none-eabi-as', str(src / 'init.S'), '-o', str(out / 'init.o')], check=True)
+subprocess.run(['arm-none-eabi-as', *(['--defsym', 'CHECK_FB0=1'] if args.fb0_check else []), str(src / 'init.S'), '-o', str(out / 'init.o')], check=True)
 subprocess.run(['arm-none-eabi-ld', '-T', str(src / 'link.ld'), str(out / 'init.o'), '-o', str(out / 'init')], check=True)
 archive = bytearray()
 def entry(name, mode, data, ino):
