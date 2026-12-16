@@ -32,6 +32,9 @@ type ReadBuf = Arc<ringbuf::StaticRb<u8, BUF_SIZE>>;
 
 /// How should we process inputs?
 pub enum ProcessMode {
+    /// An output endpoint with no input capability. No RX worker is created;
+    /// nonempty reads and input flushes explicitly return Unsupported.
+    OutputOnly,
     /// Spawns task for processing inputs, relying on an external event source
     /// to wake it up.
     InterruptDriven {
@@ -455,6 +458,7 @@ impl<R: TtyRead> SimpleReader<R> {
 }
 
 enum Processor<R, W> {
+    OutputOnly,
     InterruptDriven(Arc<Mutex<InputReader<R, W>>>),
     Passive(Box<SimpleReader<R>>, Arc<PollSet>),
 }
@@ -541,6 +545,7 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
         };
 
         let processor = match config.process_mode {
+            ProcessMode::OutputOnly => Processor::OutputOnly,
             ProcessMode::InterruptDriven { input, output } => {
                 let reader = Arc::new(Mutex::new(reader));
                 Self::spawn_interrupt_driven_reader(
@@ -576,6 +581,7 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
 
     pub fn drain_input(&mut self) -> StarryResult<()> {
         match &mut self.processor {
+            Processor::OutputOnly => return Err(StarryError::Unsupported),
             Processor::InterruptDriven(reader) => {
                 let mut reader = reader.lock();
                 reader.discard_input()?;
@@ -626,6 +632,9 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
     }
 
     pub fn poll_read(&mut self) -> bool {
+        if matches!(self.processor, Processor::OutputOnly) {
+            return false;
+        }
         // Peer writer fully closed (Passive mode) → report readable so poll()
         // wakes and the caller's read() observes EOF / POLLHUP instead of
         // blocking forever after the last fd to the writer side is dropped.
@@ -653,7 +662,7 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
 
     pub fn rx_poll_source(&self) -> Arc<PollSet> {
         match &self.processor {
-            Processor::InterruptDriven(_) => Arc::clone(&self.input_ready),
+            Processor::InterruptDriven(_) | Processor::OutputOnly => Arc::clone(&self.input_ready),
             Processor::Passive(_, set) => Arc::clone(set),
         }
     }
@@ -661,6 +670,9 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
     pub fn read(&mut self, buf: &mut [u8]) -> StarryResult<usize> {
         if buf.is_empty() {
             return Ok(0);
+        }
+        if matches!(self.processor, Processor::OutputOnly) {
+            return Err(StarryError::Unsupported);
         }
         if let Processor::Passive(reader, _) = &mut self.processor {
             reader.poll();

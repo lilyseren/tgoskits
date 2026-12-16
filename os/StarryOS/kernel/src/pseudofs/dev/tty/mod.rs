@@ -98,6 +98,7 @@ pub struct Tty<R, W> {
     ldisc: Mutex<LineDiscipline<R, W>>,
     writer: W,
     is_ptm: bool,
+    output_only: bool,
     origin: TtyOrigin,
     open_count: AtomicUsize,
     binding: RawSpinLock<Option<Weak<dyn Any + Send + Sync>>>,
@@ -107,6 +108,7 @@ impl<R: TtyRead, W: TtyWrite + Clone> Tty<R, W> {
     fn new(terminal: Arc<Terminal>, origin: TtyOrigin, config: TtyConfig<R, W>) -> Arc<Self> {
         let writer = config.writer.clone();
         let is_ptm = matches!(&config.process_mode, ProcessMode::Passive(_));
+        let output_only = matches!(&config.process_mode, ProcessMode::OutputOnly);
         let ldisc = Mutex::new(LineDiscipline::new(terminal.clone(), config));
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -114,6 +116,7 @@ impl<R: TtyRead, W: TtyWrite + Clone> Tty<R, W> {
             ldisc,
             writer,
             is_ptm,
+            output_only,
             origin,
             open_count: AtomicUsize::new(0),
             binding: RawSpinLock::new(None),
@@ -253,6 +256,13 @@ impl<R: TtyRead, W: TtyWrite> DeviceDriver for Tty<R, W> {
     }
 
     fn read_at(&self, buf: &mut [u8], _offset: u64) -> VfsResult<usize> {
+        if self.output_only {
+            return if buf.is_empty() {
+                Ok(0)
+            } else {
+                Err(VfsError::OperationNotSupported)
+            };
+        }
         if self.is_ptm || self.terminal.job_control.current_in_foreground() {
             self.ldisc.lock().read(buf).map_err(VfsError::from)
         } else {

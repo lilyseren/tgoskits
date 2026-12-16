@@ -77,3 +77,21 @@ Starry kernel完整Clippy矩阵未复跑，按当前实现优先的约定留给�
 v2 FIRM：8,952,320字节，SHA-256
 bcc094b9fc64f4a65c290e5aeeea8ef6ea65b140e914b2f2e8e9233c6a62f54d。
 它尚未经实机确认；不能将首版的部分启动结果移作v2用户态通过证据。
+
+## v2相同stdio错误的根因与确定性修复
+
+用户确认BCC094B9...的v2仍在stdio阶段NoSuchDevice。原runtime raw_console
+只提供IRQ-backed输入，framebuffer不存在输入IRQ，take_input因此正确返回
+OperationNotSupported。v2适配层仍要求输入成功，故再次返回NoConsole。
+
+原TTY增加OutputOnly处理模式：保持原Terminal/行规程/标准流，
+不创建接收worker；非空read和输入flush明确Unsupported。只捕获输入能力
+缺失，其他错误仍传播。不是给屏幕伪造输入、IRQ或EOF。
+
+相同原/init与RealView MPCore，通过--hal-console-only保留PL011早期输出但
+禁用runtime UART。未修复dc46814源码实际复现Runtime(OperationNotSupported)
+及Failed to add stdio。修复后相同条件出现output-only、/dev/console绑定、
+Enter user space及持续write/nanosleep，断言NO_IRQ_CONSOLE_REGRESSION_PASS。
+
+原xtask ARM32 Old 3DS构建通过；完整kernel Clippy矩阵仍交接后续验证，
+本次不将编译或QEMU结果称为3DS实机通过。

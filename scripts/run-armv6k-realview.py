@@ -19,6 +19,7 @@ p.add_argument('--elf', type=Path, default=root / 'target/armv6k-none-eabi/relea
 p.add_argument('--workdir', type=Path, default=root / 'target/qemu-armv6k-realview')
 p.add_argument('--uart-log', type=Path)
 p.add_argument('--initrd', type=Path)
+p.add_argument('--hal-console-only', action='store_true', help='Keep early PL011 output in the HAL without a runtime UART or RX IRQ')
 p.add_argument('--restart', action='store_true')
 p.add_argument('--gdb-port', type=int)
 p.add_argument('--paused', action='store_true')
@@ -68,6 +69,11 @@ if not (0x100000 <= load < end <= 0x08000000 and seg[2] <= h[4] < seg[2] + seg[5
     raise SystemExit('ELF does not fit the RealView EB RAM/load configuration')
 entry = load + h[4] - seg[2]
 subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(work / 'board.dtb'), str(root / f'os/StarryOS/configs/board/qemu-{a.board}-armv6k.dts')], check=True)
+if a.hal_console_only:
+    subprocess.run(['fdtput', '-t', 's', str(work / 'board.dtb'), '/chosen', 'bootargs', 'earlycon=pl011,mmio,0x10009000 init=/init'], check=True)
+    # Explicit earlycon retains ownership. The runtime must not discover a UART,
+    # so the original raw HAL exposes output but correctly refuses IRQ-backed RX.
+    subprocess.run(['fdtput', '-t', 's', str(work / 'board.dtb'), '/uart@10009000', 'status', 'disabled'], check=True)
 initrd_address = 0x06000000
 if a.initrd:
     a.initrd = a.initrd.resolve()

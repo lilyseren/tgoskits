@@ -19,7 +19,7 @@ use super::{
 use crate::{StarryError, StarryResult, device::DeviceDriver};
 
 pub(super) struct ConsoleReader {
-    input: TaskConsoleInput,
+    input: Option<TaskConsoleInput>,
 }
 #[derive(Clone)]
 pub(super) struct ConsoleWriter {
@@ -40,29 +40,43 @@ pub(super) fn console_device() -> Option<Arc<dyn DeviceDriver>> {
 }
 fn new_console() -> StarryResult<Arc<dyn DeviceDriver>> {
     let output = console::output()?;
-    let input = console::take_input()?;
-    let input_source = input.poll_source();
-    let output_source = output.poll_source();
+    let (input, process_mode) = match console::take_input() {
+        Ok(input) => {
+            let mode = ProcessMode::InterruptDriven {
+                input: input.poll_source(),
+                output: Some(output.poll_source()),
+            };
+            (Some(input), mode)
+        }
+        Err(ax_runtime::RuntimeError::OperationNotSupported) => {
+            info!("platform console is output-only; no input IRQ capability");
+            (None, ProcessMode::OutputOnly)
+        }
+        Err(error) => return Err(error.into()),
+    };
     Ok(Tty::new(
         Arc::new(Terminal::default()),
         TtyOrigin::Hardware,
         TtyConfig {
             reader: ConsoleReader { input },
             writer: ConsoleWriter { output },
-            process_mode: ProcessMode::InterruptDriven {
-                input: input_source,
-                output: Some(output_source),
-            },
+            process_mode,
         },
     ))
 }
 impl TtyRead for ConsoleReader {
     fn read(&mut self, buf: &mut [u8]) -> usize {
+        // OutputOnly drops this reader during line-discipline construction;
+        // it rejects reads before reaching any input endpoint.
+        let input = self
+            .input
+            .as_ref()
+            .expect("RX reader requires an input capability");
         let mut total = 0;
         let mut items = [RxItem::default(); 256];
         while total < buf.len() {
             let limit = (buf.len() - total).min(items.len());
-            let count = self.input.try_read(&mut items[..limit]);
+            let count = input.try_read(&mut items[..limit]);
             if count == 0 {
                 break;
             }
@@ -76,7 +90,11 @@ impl TtyRead for ConsoleReader {
         total
     }
     fn discard_input(&mut self) -> StarryResult<()> {
-        Ok(self.input.discard_pending()?)
+        Ok(self
+            .input
+            .as_ref()
+            .ok_or(StarryError::Unsupported)?
+            .discard_pending()?)
     }
 }
 impl TtyWrite for ConsoleWriter {
