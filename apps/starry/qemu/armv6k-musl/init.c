@@ -1,0 +1,97 @@
+/* Persistent libc userspace milestone for the original Starry process path. */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/auxv.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static __thread unsigned tls_value = 0x12345678;
+
+static void fail(const char *operation)
+{
+    printf("ARM32 musl FAIL: %s: errno=%d (%s)\n", operation, errno, strerror(errno));
+    for (;;) sleep(1);
+}
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc == 2 && !strcmp(argv[1], "--child")) {
+        if (tls_value != 0x12345678) return 91;
+        printf("ARM32 musl exec child: pid=%ld TLS=%x\n", (long)getpid(), tls_value);
+        return 37;
+    }
+    printf("ARM32 musl /init: libc startup reached main, pid=%ld\n", (long)getpid());
+    if (!(getauxval(AT_HWCAP) & (1ul << 15)) ||
+        strcmp((const char *)getauxval(AT_PLATFORM), "v6l")) fail("ARM auxv");
+    if (tls_value != 0x12345678) fail("initial TLS");
+    uintptr_t thread_pointer;
+    __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(thread_pointer));
+    if ((uintptr_t)syscall(0xf0006) != thread_pointer) fail("get_tls");
+    tls_value = 0x87654321;
+    uid_t uid = getuid(), euid = geteuid();
+    gid_t gid = getgid(), egid = getegid();
+    if (uid == (uid_t)-1 || euid == (uid_t)-1 || gid == (gid_t)-1 || egid == (gid_t)-1 ||
+        uid != euid || gid != egid) fail("credential queries");
+    char *buffer = malloc(8192);
+    if (!buffer) fail("malloc");
+    memset(buffer, 0x5a, 8192);
+    if (buffer[4096] != 0x5a) fail("allocated memory");
+    free(buffer);
+    int fd = open("/tmp/musl-user-file", O_CREAT | O_RDWR | O_TRUNC, 0644);
+    if (fd < 0) fail("open");
+    const char payload[] = "Original Starry VFS from ARM32 musl\n";
+    if (write(fd, payload, sizeof(payload)-1) != sizeof(payload)-1) fail("write file");
+    struct stat info;
+    if (fstat(fd, &info) || info.st_size != sizeof(payload)-1) fail("fstat");
+    if (stat("/tmp/musl-user-file", &info) || !S_ISREG(info.st_mode)) fail("stat");
+    _Alignas(8) unsigned char legacy[112];
+    memset(legacy, 0xa5, sizeof(legacy));
+    if (syscall(SYS_stat64, "/tmp/musl-user-file", legacy) ||
+        syscall(SYS_lstat64, "/tmp/musl-user-file", legacy) ||
+        syscall(SYS_fstat64, fd, legacy) ||
+        syscall(SYS_fstatat64, fd, "", legacy, AT_EMPTY_PATH)) fail("native stat64 calls");
+    int64_t native_size;
+    memcpy(&native_size, legacy + 48, sizeof(native_size));
+    if (native_size != sizeof(payload)-1 || legacy[104] != 0xa5 ||
+        legacy[8] || legacy[40] || legacy[44] || legacy[60]) fail("native stat64 wire layout");
+    off_t distant = (off_t)0x123456789LL;
+    if (lseek(fd, distant, SEEK_SET) != distant || lseek(fd, 0, SEEK_CUR) != distant)
+        fail("64-bit file offset");
+    errno = 0;
+    if (syscall(SYS_lseek, fd, 0, SEEK_CUR) != -1 || errno != EOVERFLOW)
+        fail("legacy lseek overflow");
+    buffer = malloc(sizeof(payload));
+    if (!buffer) fail("read buffer allocation");
+    if (lseek(fd, 0, SEEK_SET) || read(fd, buffer, sizeof(payload)-1) != sizeof(payload)-1)
+        fail("seek/read file");
+    if (memcmp(buffer, payload, sizeof(payload)-1)) fail("file bytes");
+    free(buffer);
+    if (close(fd)) fail("close");
+    printf("ARM32 musl: TLS, malloc, file I/O and metadata ready\n");
+    pid_t child = fork();
+    if (child < 0) fail("fork");
+    if (!child) {
+        if (tls_value != 0x87654321) _exit(92);
+        tls_value = 0xabcdef01;
+        char *const arguments[] = {"/bin/hello", "--child", NULL};
+        execve(arguments[0], arguments, environ);
+        _exit(93);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 37)
+        fail("wait/exec child status");
+    if (tls_value != 0x87654321) fail("fork TLS isolation");
+    for (;;) {
+        puts("StarryOS ARM32 musl /init: libc TLS VFS fork exec wait PASS");
+        sleep(1);
+    }
+}

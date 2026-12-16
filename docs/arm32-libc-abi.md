@@ -1,0 +1,93 @@
+# ARM32 libc ABI 检查点与后续主线
+
+目标是复用原 StarryOS 的实现并补齐 ARM Linux EABI，不重写调度器、VFS 或进程系统。
+当前新增用户态能力涉及二进制接口，仍需独立领域审查，不能把应用 PASS 当作主线验收。
+
+## 设计与所有权
+
+- 用户 TLS 由原 UserContext/TaskContext 保存，异常返回负责硬件寄存器传输；
+  私有 set_tls/get_tls 留在原 seccomp 门禁之后。
+- HWCAP_TLS 和 AT_PLATFORM=v6l 使 libc 选用实际支持的 ARMv6 TLS/原子路径，
+  避免访问尚未提供的 Linux kuser 页；不宣告未验证的浮点能力。
+- stat64 使用原 Kstat 和受检 UserPtr 写入零初始化的 ARM ABI 布局，
+  不经过旧 stat 截断 64 位字段；查找仍由原 VFS 完成。
+- _llseek 与 native lseek 共用原描述符 seek 路径；64 位结果经用户指针输出，
+  native lseek 超出有符号 32 位范围时返回 EOVERFLOW。
+- ARM fork/vfork 只接入原 sys_clone 包装。退出时恢复原共享内核根，
+  使用原租约释放与等待机制；TTBCR.N=0 时不能以 TTBR0=0 表达无用户地址空间。
+
+替代方案：继续无 libc 汇编 init 无法推进普通程序；伪造 kuser 页或另写内核
+会扩大维护与安全边界；本次选择正式 musl 和最小架构接入。
+没有新增持久格式；回退可使用旧固件与对应 initramfs，保留旧产物。
+仅单核、D-cache 关闭；没有 SMP、动态加载器或实机性能结论。
+
+## 系统调用兼容性对照
+
+编号均为 ARM EABI。结论仅指完整兼容性，目前应用运行证据不足以作出完整正确结论。
+正式 test-suit/starryos 的 ARM32 运行接入与错误路径/权限/竞争回归尚未完成。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| set_tls/0xf0005 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/traps.c) | 设置当前线程 TLS；返回 0 | handle_syscall → UserContext::set_tls → 原用户返回后端 | 无法确认 | musl 启动成功；异常参数和过滤行为未完整回归 |
+| get_tls/0xf0006 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/traps.c) | 返回当前线程 TLS 值 | handle_syscall → UserContext::tls | 无法确认 | 直接调用与 TPIDRURO 比较通过 |
+| stat64/195 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/stat.c) | 跟随最终符号链接，复制 ARM 104 字节 stat64 | sys_arm_stat64 → sys_arm_fstatat64 → resolve_at → Kstat → write_arm_stat64 | 无法确认 | 直接调用成功；符号链接/错误优先级待测 |
+| lstat64/196 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/stat.c) | 不跟随最终符号链接，复制 stat64 | sys_arm_stat64(nofollow) → sys_arm_fstatat64 → resolve_at | 无法确认 | 直接调用普通文件成功；符号链接待测 |
+| fstat64/197 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/stat.c) | 从打开描述符取得元数据 | sys_arm_fstat64 → resolve_fd → FileLike::stat → write_arm_stat64 | 无法确认 | 直接调用成功；坏 fd/用户指针待测 |
+| fstatat64/327 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/stat.c) | 目录相对路径和 AT_EMPTY_PATH；检查标志及用户缓冲区 | sys_arm_fstatat64 → vm_load_path_string → resolve_at → write_arm_stat64 | 无法确认 | 空路径 fd 查询与布局检查通过；权限/标志组合待测 |
+| getuid32/199 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 返回当前任务真实 UID，按命名空间表示 | sys_getuid → 当前线程原凭据 | 无法确认 | 初始凭据查询通过；非零 UID/命名空间待测 |
+| getgid32/200 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 返回真实 GID | sys_getgid → 当前线程原凭据 | 无法确认 | 初始凭据查询通过；非零 GID/命名空间待测 |
+| geteuid32/201 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 返回有效 UID | sys_geteuid → 当前线程原凭据 | 无法确认 | 初始凭据查询通过；凭据变更待测 |
+| getegid32/202 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 返回有效 GID | sys_getegid → 当前线程原凭据 | 无法确认 | 初始凭据查询通过；凭据变更待测 |
+| fork/2 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/fork.c) | 子进程返回 0，父进程返回子 PID；地址空间复制与隔离 | sys_fork → sys_clone → 原 do_clone/进程/地址空间 | 无法确认 | 实际 fork/exec/wait 与父子 TLS 隔离通过；完整继承/拒绝路径待测 |
+| vfork/190 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/fork.c) | 共享地址空间并等待子进程 exec/exit | sys_vfork → sys_clone → 原 do_clone | 无法确认 | 入口编译；尚未运行 |
+| _llseek/140 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 组合 high/low，提交文件偏移后复制 64 位结果 | sys_arm_llseek → seek_position → 原打开文件状态 → vm_write | 无法确认 | libc 使用超过 4 GiB 偏移通过；EFAULT 部分提交等待测 |
+| lseek/19 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | native off_t 结果越界返回 EOVERFLOW，偏移提交仍保留 | sys_lseek → seek_position → isize::try_from | 无法确认 | 直接调用超过 4 GiB 的 SEEK_CUR 返回 EOVERFLOW |
+| execve/11 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/exec.c) | 替换地址空间与初始栈，发布 ELF auxv 和 TLS | sys_execve → 原 exec/loader → app_stack_region → 原用户入口 | 无法确认 | 子进程 exec 新 ELF/TLS 成功；动态链接/失败回滚待测 |
+| execveat/387 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/exec.c) | 带 dirfd/flags 的 exec，使用同一 ELF 栈装配 | sys_execveat → 原 exec/loader → app_stack_region | 无法确认 | 受 auxv 修改间接影响；未直接运行 |
+| exit/1 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/exit.c) | 结束当前线程，保留进程等待状态 | sys_exit → 原任务退出 → detach_current_address_space → 原运行时根/租约释放 | 无法确认 | libc 返回触发的退出链通过；单线程/多线程入口未分别回归 |
+| exit_group/248 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/exit.c) | 结束线程组并发布可等待状态 | sys_exit_group → 原进程退出 → 原运行时地址空间释放 | 无法确认 | 子进程退出码 37 可等待；多线程组清理待测 |
+| wait4/114 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/exit.c) | 等待指定子进程、写退出状态及可选 rusage | sys_wait4 → sys_waitpid → 原父子进程与等待状态 | 无法确认 | 父进程取得退出码 37；rusage 和完整选项兼容性未确认 |
+| clone/120 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/fork.c) | 按 flags 共享或复制进程资源与 TLS | sys_clone → 原 do_clone → 原地址空间/任务状态 | 无法确认 | fork 包装间接覆盖；直接 clone/pthread/flags 待测 |
+| clone3/435 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/fork.c) | 从版本化参数结构建立任务 | sys_clone3 → 原 do_clone → 原地址空间/任务状态 | 无法确认 | 共享根策略间接影响；未直接运行 |
+
+## 后续优先级
+
+1. ARM rt_sigframe、sigreturn、信号栈与浮点现场，保持原信号队列和进程所有权。
+2. pthread 所需 clone/TLS、set_tid_address、futex、robust list 与线程退出。
+3. 32 位资源限制、凭据新旧入口、time32/time64 和剩余文件/终端结构审计。
+4. 静态 BusyBox/脚本环境，再接 ARMv6K 动态加载器和所需共享库。
+5. 按实际发行版 init 的依赖推进，区分 ARM32 移植缺口与原上游尚未支持的能力。
+
+## 本次验证记录
+
+- 原 xtask RealView ARMv6K 构建成功，原 QEMU 连续输出 libc/TLS/VFS/fork/exec/wait PASS。
+- cargo fmt 与 include 模块的定向 rustfmt 已执行，git diff --check 通过。
+- cargo xtask clippy --package ax-runtime --package starry-kernel 共选择 113 项。
+  ax-runtime 的 29 项通过；starry-kernel 第一项 aarch64 base 在 lwprintf
+  构建脚本因缺少 aarch64-linux-musl-gcc 中止，剩余 83 项未运行。
+  错误字符串写的是 gcc -print-sysroot，实际脚本调用的是架构专用 musl 编译器；
+  当前宿主 /usr/bin/gcc 存在，不能把此问题归为宿主 gcc 缺失。
+- ARM32 内核代码有实际目标构建/运行证据，但尚无完整内核 Clippy 矩阵结论。
+
+## 与上游常规用户环境的距离
+
+当前是原内核运行静态 musl /init，已经完成 fork/exec/exit/wait 的首个用户程序链。
+这不是完整发行版用户环境。上游常规用户态采用 Alpine、BusyBox init 和 OpenRC；
+板卡测试有时显式选择 /bin/sh，不能据此认定该板已验证完整服务生命周期。
+
+| 阶段 | 当前状态 | 到达该阶段仍需完成 |
+| --- | --- | --- |
+| 原共享内核启动 | 已有原 QEMU 与用户早期实机 init 运行证据 | 不等于每项内核能力正确 |
+| 普通静态 libc 程序 | 本批 QEMU 完成 TLS/VFS/fork/exec/exit/wait | 本批 Old 3DS 实机待确认 |
+| 可用交互 shell / BusyBox 环境 | 未达成 | 信号与作业控制、终端输入、相关 ABI、用户程序闭包 |
+| 类似上游 Alpine 命令行环境 | 未达成 | 动态链接/线程、init/OpenRC、持久根和设备访问、按依赖补 ABI |
+| 图形桌面 | 未达成，非当前主线 | 轻量图形栈与 3DS 显示/输入后端、资源和性能评估 |
+
+上游参考：
+- https://github.com/rcore-os/tgoskits/blob/dev/os/StarryOS/docs/openrc.md
+- https://github.com/rcore-os/tgoskits/blob/dev/apps/starry/wayland/README.md
+- https://github.com/rcore-os/tgoskits/blob/dev/apps/starry/remote-desktop/README.md
+
+这些文档提供特定目标的运行方式，不代表每块已支持板卡都有同样能力，
+也不代表本地已重新执行过上游桌面案例。BusyBox/Buildroot、Alpine、桌面是
+用户环境选择，不能把更换 rootfs 等同于补齐内核 ABI 或板级驱动。
