@@ -287,3 +287,22 @@ fills. The Luma adapter uses aligned volatile word stores when firmware buffers
 allow them, otherwise byte stores. All buffers stay retained, and only the
 display driver writes them after the original fb0/sink ownership transfer.
 No WC mapping, data caching, GPU acceleration or vertical sync is implied.
+
+
+## Retained framebuffer memory attributes
+
+ARM32 boot I/O mappings retain a checked range and MemAttributes. Registers
+remain Device; explicitly discovered framebuffer storage uses Normal-NC, like
+Linux ARM ioremap_wc. Both initial aliases and the final boot root keep those
+attributes. MemIf::mmio_region_flags transports the distinction to the original
+HAL physical-region list and runtime root; non-ARM/dummy retain Device defaults.
+All MemIf providers must implement this additional resource-metadata query.
+Mixed ranges and conflicting later iomap attributes are rejected; do not add a
+Device alias of framebuffer storage. D-cache stays off in this checkpoint.
+Actual page-table attributes and real-device speed still require validation.
+
+Runtime validation: the original QEMU Starry user init/fb0 check passes under
+--ram-framebuffer --framebuffer-io. A physical walk of live TTBR0=01b34000
+shows framebuffer PTE05000053 (Normal-NC), while GIC PTE10101013 remains
+strongly ordered. The unchanged v5 ELF yields framebuffer PTE05000013 and
+fails the same Normal-NC assertion. Real 3DS bandwidth/tearing remains unproven.

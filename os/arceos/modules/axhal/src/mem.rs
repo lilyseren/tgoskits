@@ -28,7 +28,13 @@ static ALL_MEM_REGIONS: LazyLock<Vec<PhysMemRegion, MAX_REGIONS>> = LazyLock::ne
 
     // Push MMIO & reserved regions
     for &(start, size) in mmio_ranges() {
-        push(PhysMemRegion::new_mmio(start, size, "mmio"));
+        push(PhysMemRegion {
+            paddr: start.into(),
+            size,
+            flags: ax_plat::mem::mmio_region_flags(start.into(), size)
+                .expect("platform MMIO ranges must have uniform retained attributes"),
+            name: "mmio",
+        });
     }
     for &(start, size) in reserved_phys_ram_ranges() {
         // push(PhysMemRegion::new_reserved(start, size, "reserved"));

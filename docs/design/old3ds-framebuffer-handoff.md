@@ -144,3 +144,57 @@ ax-driver含display的前45项通过。全驱动矩阵的sg2002-dwc2组合因离
 经Windows下载并匹配Cargo.lock摘要后重跑驱动包；未更改TUN/代理。
 这不是完整驱动/内核矩阵通过声明。受影响的ARM显示由原内核两种板配置构建
 及QEMU原fb0路径覆盖。v5实机速度和稳定性仍待用户反馈。
+
+
+## v5实机反馈与Normal-NC属性传递
+
+用户报告v5依然明显慢于3DS Linux，故v5不能作为显示性能问题已解决的证据。
+本次针对先前遗漏的显存属性：保留显存的Normal非缓存属性，寄存器维持Device。
+Linux对照：
+https://github.com/linux-3ds/linux/blob/7071ec29fd3ebd55d00a70cb6482e98d4702c5f2/drivers/video/fbdev/simplefb.c#L432
+ARM属性说明：
+https://support.arm.com/documentation/ddi0360/f/memory-management-unit/memory-attributes-and-types
+
+### 放置与所有权
+
+- ARM32 someboot的I/O登记项携带已验证范围与MemAttributes，初始身份/高地址别名
+  以及最终boot根保持一致；只有显式发现的framebuffer存储采用Normal-NC。
+- 新MemIf::mmio_region_flags纯查询把属性送到原HAL物理区域表及原ax-mm页表重建，
+  不改原分配/调度算法。不再把全部非RAM资源无条件标成Device。
+- 当前工作区的dynamic和dummy两个MemIf提供者均已更新；其他架构/未声明的
+  MMIO仍返回原DEFAULT_MMIO_FLAGS。外部MemIf实现者需新增这个资源属性查询。
+- 相邻同属性区域允许由原内存图合并，不能把此合并误判为混合属性；
+  空间缺口、混合属性和后续冲突iomap请求必须明确拒绝。
+- D-cache仍关闭，Normal-NC不意味着已实现数据缓存、GPU加速或垂直同步。
+
+### 确定性反例
+
+复用原QEMU launcher的--ram-framebuffer，新增--framebuffer-io仅用于让
+模拟的显存不在guest声明的RAM中，走与实板相同的I/O映射路径。
+QEMU物理RAM仍提供存储；FDT从RAM中排除05000000..05100000，
+邮箱04ff0000仍在已保留的RAM，initramfs仍由原路径装载。
+不引入诊断内核或另一套运行时。
+
+在保存的v5原ELF上，GDB读取TTBR0，HMP逐级读取物理页表：
+VA85000000 → PA05000000，描述符05000013，TEX=0/CB=0；
+同一Normal-NC判定明确失败。GIC VA90101000保持10101013。
+修复准备阶段已得到05000053（TEX=1/CB=0），但当时被相邻同属性
+MMIO合并的查询缺陷阻断；该次不能算完整运行通过。最终完整证据另记。
+
+
+### 最终QEMU属性证据
+
+修正相邻同属性区间的查询后，原Starry进入真实/init，实际扫描缓冲解码
+出现fb0 open/read/write/ioctl PASS，ACTIVE=1、RETIRED=1。
+此时GDB读取TTBR0=01b34000、SCTLR=00801001；按此活动根逐级物理页表读取：
+
+| 资源 | VA | PA | 小页描述符 | TEX/CB |
+| --- | --- | --- | --- | --- |
+| 显存 | 85000000 | 05000000 | 05000053 | 1/0，Normal非缓存 |
+| GIC | 90101000 | 10101000 | 10101013 | 0/0，原强序属性 |
+
+这次读取位于原运行时/用户进程阶段，不再仅是boot根。
+旧v5在相同I/O资源条件下显存为05000013，Normal-NC断言失败；
+最终新版本相同断言通过。QEMU不模拟真实显存带宽，不能据此报告刷新率提升。
+原xtask平台/HAL4包42项Clippy通过，修改相邻查询后someboot16项复查通过；
+ARM路径由实际原ARM构建与上述运行证明覆盖。

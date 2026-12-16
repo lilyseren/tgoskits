@@ -5,7 +5,12 @@ mod entry;
 mod mapping;
 mod pte;
 mod trap;
+pub use mapping::retained_io_attributes;
 pub use pte::Entry;
+
+pub(crate) fn map_framebuffer(address: usize, size: usize) -> Option<*mut u8> {
+    mapping::map_early_framebuffer(address, size)
+}
 
 use crate::{ArchTrait, SystimerArch, mem::PageTableInfo};
 

@@ -20,11 +20,14 @@ p.add_argument('--workdir', type=Path, default=root / 'target/qemu-armv6k-realvi
 p.add_argument('--uart-log', type=Path)
 p.add_argument('--initrd', type=Path)
 p.add_argument('--ram-framebuffer', action='store_true', help='Model retained Luma scanout in reserved RealView RAM, with no UART console')
+p.add_argument('--framebuffer-io', action='store_true', help='Exclude synthetic scanout from FDT RAM to exercise the retained framebuffer I/O mapping path')
 p.add_argument('--hal-console-only', action='store_true', help='Keep early PL011 output in the HAL without a runtime UART or RX IRQ')
 p.add_argument('--restart', action='store_true')
 p.add_argument('--gdb-port', type=int)
 p.add_argument('--paused', action='store_true')
 a = p.parse_args()
+if a.framebuffer_io and not a.ram_framebuffer:
+    p.error('--framebuffer-io requires --ram-framebuffer')
 work = a.workdir.resolve()
 work.mkdir(parents=True, exist_ok=True)
 uart = (a.uart_log or work / 'uart.log').resolve()
@@ -85,6 +88,11 @@ if a.ram_framebuffer:
     fdt_set('/reserved-memory/console@4f00000', 'reg', ['4f00000', '300000'])
     fdt_set('/framebuffer@4ff0000', 'compatible', ['nintendo,luma-firm-framebuffer'], 's')
     fdt_set('/framebuffer@4ff0000', 'reg', ['4ff0000', '20', '5000000', '100000'])
+    if a.framebuffer_io:
+        # QEMU still backs scanout with RAM, but the guest sees the same
+        # non-RAM framebuffer resource contract as physical 3DS VRAM.
+        fdt_set('/memory@0', 'reg', ['0', '5000000', '5100000', '2f00000'])
+        fdt_set('/reserved-memory/console@4f00000', 'reg', ['4f00000', '100000'])
     fdt_set('/chosen', 'bootargs', ['init=/init'], 's')
     subprocess.run(['fdtput', '-d', tree, '/chosen', 'stdout-path'], check=True)
     fdt_set('/uart@10009000', 'status', ['disabled'], 's')

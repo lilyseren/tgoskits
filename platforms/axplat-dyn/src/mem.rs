@@ -192,6 +192,21 @@ impl MemIf for MemIfImpl {
         })
     }
 
+    fn mmio_region_flags(
+        _addr: PhysAddr,
+        _size: usize,
+    ) -> Result<ax_plat::mem::MemRegionFlags, IomapError> {
+        #[cfg(target_arch = "arm")]
+        if let Some(attributes) = someboot::arch::retained_io_attributes(_addr.as_usize(), _size)
+            .map_err(|_| IomapError::InvalidInput)?
+            && attributes == someboot::mem::MemAttributes::Uncached
+        {
+            use ax_plat::mem::MemRegionFlags as F;
+            return Ok(F::READ | F::WRITE | F::RESERVED | F::UNCACHED);
+        }
+        Ok(ax_plat::mem::DEFAULT_MMIO_FLAGS)
+    }
+
     fn prepare_iomap(
         addr: PhysAddr,
         size: usize,
@@ -202,6 +217,21 @@ impl MemIf for MemIfImpl {
         }
         let paddr: PhysAddr =
             <someboot::arch::Arch as ArchTrait>::canonicalize_paddr(addr.as_usize()).into();
+        #[cfg(target_arch = "arm")]
+        if let Some(attributes) = someboot::arch::retained_io_attributes(paddr.as_usize(), size)
+            .map_err(|_| IomapError::InvalidInput)?
+        {
+            let compatible = match attributes {
+                someboot::mem::MemAttributes::Device => attrs == IomapAttrs::DEVICE,
+                someboot::mem::MemAttributes::Uncached => attrs == IomapAttrs::WRITE_COMBINE,
+                _ => false,
+            };
+            if !compatible {
+                return Err(IomapError::Unsupported);
+            }
+            let vaddr = <someboot::arch::Arch as ArchTrait>::_va(paddr.as_usize());
+            return Ok(IomapDecision::Mapped((vaddr as usize).into()));
+        }
         if attrs == IomapAttrs::DEVICE
             && let Some(vaddr) =
                 <someboot::arch::Arch as ArchTrait>::ioremap_device(paddr.as_usize(), size)

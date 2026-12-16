@@ -17,7 +17,12 @@ use crate::{
 struct Slot([u32; 256]);
 static mut SPLIT_TABLES: [Slot; 16] = [const { Slot([0; 256]) }; 16];
 static mut NEXT_SLOT: usize = 0;
-static DEVICES: BootCell<heapless::Vec<Range<usize>, 32>> = BootCell::new(heapless::Vec::new());
+#[derive(Clone)]
+struct IoMapping {
+    range: Range<usize>,
+    attributes: MemAttributes,
+}
+static DEVICES: BootCell<heapless::Vec<IoMapping, 32>> = BootCell::new(heapless::Vec::new());
 static mut FINAL_TABLE: bool = false;
 
 fn pointer(paddr: usize) -> *mut Pte {
@@ -28,7 +33,7 @@ fn root() -> *mut Pte {
 }
 
 /// The boot CPU owns all mappings and pool slots with IRQs masked.
-unsafe fn device_page(vaddr: usize, paddr: usize) -> Option<()> {
+unsafe fn io_page(vaddr: usize, paddr: usize, flags: F) -> Option<()> {
     let directory = unsafe { root().add(vaddr >> 20) };
     let old = unsafe { read_volatile(directory) };
     let table = if old.present() && !old.huge(true) {
@@ -74,16 +79,67 @@ unsafe fn device_page(vaddr: usize, paddr: usize) -> Option<()> {
     }
     ax_cpu::mmu::flush_tlb(None);
     unsafe {
-        write_volatile(
-            page,
-            Pte::new_page(paddr.into(), F::READ | F::WRITE | F::DEVICE, false),
-        );
+        write_volatile(page, Pte::new_page(paddr.into(), flags, false));
     }
     ax_cpu::mmu::flush_tlb(None);
     Some(())
 }
 
 pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
+    map_early_io(address, size, MemAttributes::Device)
+}
+
+pub(super) fn map_early_framebuffer(address: usize, size: usize) -> Option<*mut u8> {
+    map_early_io(address, size, MemAttributes::Uncached)
+}
+
+/// Queries retained boot I/O attributes without creating an additional alias.
+/// Adjacent same-attribute mappings may form one range. Gaps and incompatible
+/// attributes are rejected rather than silently downgraded.
+pub fn retained_io_attributes(
+    address: usize,
+    size: usize,
+) -> Result<Option<MemAttributes>, page_table_generic::PagingError> {
+    // SAFETY: the sole boot CPU writes FINAL_TABLE once with IRQs masked;
+    // once true, the retained mapping registry has no remaining writers.
+    assert!(unsafe { FINAL_TABLE } || !ax_cpu::interrupt::irqs_enabled());
+    let end = address
+        .checked_add(size)
+        .ok_or_else(|| page_table_generic::PagingError::address_overflow("retained I/O range"))?;
+    if size == 0 {
+        return Err(page_table_generic::PagingError::invalid_range(
+            "empty retained I/O range",
+        ));
+    }
+    if !DEVICES
+        .iter()
+        .any(|mapping| mapping.range.start < end && address < mapping.range.end)
+    {
+        return Ok(None);
+    }
+    let mut cursor = address;
+    let mut attributes = None;
+    while cursor < end {
+        let mapping = DEVICES
+            .iter()
+            .find(|mapping| mapping.range.start <= cursor && cursor < mapping.range.end)
+            .ok_or_else(|| {
+                page_table_generic::PagingError::invalid_range(
+                    "I/O range includes an unregistered gap",
+                )
+            })?;
+        if attributes.is_some_and(|previous| previous != mapping.attributes) {
+            return Err(page_table_generic::PagingError::invalid_range(
+                "I/O range crosses incompatible retained attributes",
+            ));
+        }
+        attributes = Some(mapping.attributes);
+        cursor = end.min(mapping.range.end);
+    }
+    Ok(attributes)
+}
+
+fn map_early_io(address: usize, size: usize, attributes: MemAttributes) -> Option<*mut u8> {
     // The primary publishes FINAL_TABLE before runtime IRQs can be enabled.
     // After that boundary DEVICES is immutable: existing aliases may be read
     // from ordinary runtime context, while new mappings use the shared mapper.
@@ -97,8 +153,8 @@ pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
         return None;
     }
     let range = start..end;
-    if DEVICES.iter().any(|r| r.start <= start && r.end >= end) {
-        return Some(super::Arch::_va(address));
+    if let Some(existing) = retained_io_attributes(start, end - start).ok()? {
+        return (existing == attributes).then(|| super::Arch::_va(address));
     }
     // Pool directories belong only to the assembly head, never to the runtime
     // allocator. New runtime device mappings use the shared kernel mapper.
@@ -108,17 +164,25 @@ pub(super) fn map_early_device(address: usize, size: usize) -> Option<*mut u8> {
     if crate::fdt::memories().any(|ram| ram.start < end && start < ram.end) {
         return None;
     }
+    let flags = F::READ
+        | F::WRITE
+        | match attributes {
+            MemAttributes::Device => F::DEVICE,
+            MemAttributes::Uncached => F::UNCACHED,
+            _ => return None,
+        };
     for page in range.clone().step_by(4096) {
         // SAFETY: the boot CPU owns the live initial root, all static L2 slots,
-        // and these non-RAM pages. Both aliases keep identical Device attributes.
+        // and these non-RAM pages. Both aliases keep identical memory attributes.
+        // Normal-NC is used only for explicit framebuffer storage, never registers.
         unsafe {
-            device_page(page, page)?;
-            device_page(super::Arch::_va(page) as usize, page)?;
+            io_page(page, page, flags)?;
+            io_page(super::Arch::_va(page) as usize, page, flags)?;
         }
     }
     // SAFETY: IRQ exclusion and the boot lifecycle exclude readers during publication.
     unsafe {
-        DEVICES.update(|devices| devices.push(range).ok())?;
+        DEVICES.update(|devices| devices.push(IoMapping { range, attributes }).ok())?;
     }
     Some(super::Arch::_va(address))
 }
@@ -153,7 +217,8 @@ pub(super) fn map_interrupt_controller() {
 /// Runtime page-table reconstruction consumes this resource list, not DEVICES.
 fn publish_device_resources() {
     use crate::mem::{MemoryDescriptor, MemoryType};
-    for range in DEVICES.iter() {
+    for mapping in DEVICES.iter() {
+        let range = &mapping.range;
         if crate::mem::memory_map().iter().any(|entry| {
             entry.memory_type == MemoryType::Mmio
                 && entry.physical_start <= range.start
@@ -228,7 +293,8 @@ pub(super) fn finish() -> ! {
             allow_huge: false,
             flush: false,
         })?;
-        for device in DEVICES.iter() {
+        for mapping in DEVICES.iter() {
+            let device = &mapping.range;
             table.map(&MapConfig {
                 vaddr: (super::Arch::_va(device.start) as usize).into(),
                 paddr: device.start.into(),
@@ -236,7 +302,7 @@ pub(super) fn finish() -> ! {
                 pte: PteConfig {
                     read: true,
                     writable: true,
-                    mem_attr: MemAttributes::Device,
+                    mem_attr: mapping.attributes,
                     ..Default::default()
                 },
                 allow_huge: false,

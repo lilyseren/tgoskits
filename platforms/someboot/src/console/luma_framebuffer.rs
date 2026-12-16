@@ -95,7 +95,7 @@ pub(crate) fn initialize() -> bool {
             }
             crate::arch::Arch::_va(vram) as usize
         } else {
-            crate::arch::Arch::ioremap_device(vram, vram_size)? as usize
+            crate::arch::map_framebuffer(vram, vram_size)? as usize
         };
         let mut buffers = heapless::Vec::new();
         for address in physical {

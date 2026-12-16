@@ -95,6 +95,13 @@ impl MemIf for DummyMem {
         &[]
     }
 
+    fn mmio_region_flags(
+        _addr: ax_memory_addr::PhysAddr,
+        _size: usize,
+    ) -> Result<ax_plat::mem::MemRegionFlags, IomapError> {
+        Ok(ax_plat::mem::DEFAULT_MMIO_FLAGS)
+    }
+
     fn prepare_iomap(
         addr: ax_memory_addr::PhysAddr,
         _size: usize,

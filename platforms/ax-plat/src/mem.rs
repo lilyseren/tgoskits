@@ -281,6 +281,12 @@ pub trait MemIf {
     /// Returns all device memory (MMIO) ranges on the platform.
     fn mmio_ranges() -> &'static [RawRange];
 
+    /// Returns the mapping flags of one complete range from `mmio_ranges`.
+    /// Register regions use Device attributes; framebuffer storage may instead
+    /// use Normal non-cacheable attributes. Preserve this distinction when
+    /// rebuilding the runtime root. Mixed-attribute ranges must be rejected.
+    fn mmio_region_flags(addr: PhysAddr, size: usize) -> Result<MemRegionFlags, IomapError>;
+
     /// Prepares an MMIO mapping request.
     ///
     /// This hook is for architecture/platform-specific IO address handling, such
