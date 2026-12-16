@@ -306,3 +306,22 @@ Runtime validation: the original QEMU Starry user init/fb0 check passes under
 shows framebuffer PTE05000053 (Normal-NC), while GIC PTE10101013 remains
 strongly ordered. The unchanged v5 ELF yields framebuffer PTE05000013 and
 fails the same Normal-NC assertion. Real 3DS bandwidth/tearing remains unproven.
+
+
+## ARM32 process exit and offline kernel root
+
+ARM32 uses TTBCR.N=0: kernel, low exception vectors and user translations
+share TTBR0. The runtime must retain the boot CPU's immutable kernel root
+in OFFLINE_KERNEL_ROOT and reinstall it before releasing an active user
+address space. Zero is valid only for a separate lower/user root (AArch64
+and LoongArch), not for this ARM32 backend. Both bootstrap publication and
+offline selection must agree. Keep the original address-space lease release,
+thread exit and process wait algorithms; do not bypass teardown to hide faults.
+
+The existing ARMv6K musl init reached fork/exec and child exit, then GDB
+showed TTBR0=0 and recursive aborts before parent wait returned. Validation
+of the root-selection repair uses that same original-runtime program.
+
+实际修复结果（2026-12-16）：原 xtask ARM 构建通过；同一 musl 程序在原
+QEMU 运行时完成 fork/exec/exit/wait，取回退出码 37 并持续输出 PASS。
+原共享调度与进程算法未替换；这不是信号/pthread/vfork 的运行证明。
