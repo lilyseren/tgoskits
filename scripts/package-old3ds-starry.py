@@ -102,6 +102,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--elf', type=Path, default=ROOT / 'target/armv6k-none-eabi/release/starryos')
     parser.add_argument('--initrd', type=Path)
+    parser.add_argument('--dts', type=Path, default=ROOT / 'os/StarryOS/configs/board/old3ds-armv6k.dts')
     parser.add_argument('--output', type=Path, default=ROOT / 'target/old3ds/StarryOS-old3ds.firm')
     args = parser.parse_args()
     args.output = args.output.resolve()
@@ -113,7 +114,7 @@ def main():
                      [f'KERNEL_ENTRY={entry}', f'FDT_PADDR={FDT}'])
     dtb = work / 'old3ds.dtb'
     subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(dtb),
-                    str(ROOT / 'os/StarryOS/configs/board/old3ds-armv6k.dts')], check=True)
+                    str(args.dts)], check=True)
     initrd = args.initrd.read_bytes() if args.initrd else b''
     initrd_address = INITRD
     inline_initrd = bool(initrd)

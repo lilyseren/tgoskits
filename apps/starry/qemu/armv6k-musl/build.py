@@ -103,6 +103,8 @@ if a.interactive:
         b'if [ -f /etc/terminal-startup.sh ]; then . /etc/terminal-startup.sh; fi\n', 0o100644)
     file('root/enable-fb0.sh', b'#!/bin/sh\nset -e\nprintf "1\\n" > /sys/class/vtconsole/vtcon1/bind\n')
     file('bin/enable-fb0', b'#!/bin/sh\nexec /root/enable-fb0.sh\n')
+    for helper in ['mount-sd.sh', 'mount-rootfs.sh']:
+        file('root/'+helper, (src/helper).read_bytes())
     file('usr/share/licenses/keyboard-font.txt', (src/'keyboard-font-LICENSE.txt').read_bytes(), 0o100644)
     for name, license_file in [('busybox',a.busybox.parent/'LICENSE'),
                                ('bash',a.bash.parent/'COPYING'),
