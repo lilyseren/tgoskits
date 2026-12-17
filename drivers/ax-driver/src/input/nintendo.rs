@@ -45,6 +45,10 @@ impl Registers {
             }
             core::hint::spin_loop();
         }
+        log::warn!(
+            "3DS SPI timeout: offset={offset:#x} mask={bits:#x} value={:#x}",
+            self.read(offset)
+        );
         Err(InputError::NotAvailable)
     }
 }
@@ -117,7 +121,9 @@ impl Codec {
         ] {
             self.write(reg, value)?;
         }
-        if self.read(0x24)? != 0x18 {
+        let control = self.read(0x24)?;
+        if control != 0x18 {
+            log::warn!("3DS CODEC ADC control readback: expected 0x18, got {control:#04x}");
             return Err(InputError::NotAvailable);
         }
         Ok(())
@@ -148,9 +154,9 @@ struct NintendoInput {
 fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
     let (info, platform) = probe.into_parts();
     let resources = info.node.regs();
-    if resources.len() != 3 {
+    if resources.len() != 4 {
         return Err(OnProbeError::other(
-            "3DS input requires pad, SPI2 and CFG11 resources",
+            "3DS input requires pad, SPI2, CFG11 and CODEC MCLK resources",
         ));
     }
     let mut mappings = alloc::vec::Vec::new();
@@ -160,6 +166,16 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
             return Err(OnProbeError::other("invalid 3DS input MMIO"));
         }
         mappings.push(Registers(iomap(resource.address as usize, size)?));
+    }
+    let mclk = mappings.pop().unwrap();
+    // PDN_I2S_CNT is an 8-bit register. The CODEC is wired to clock 2;
+    // firmware can leave it gated even though the SPI register bank is live.
+    // SAFETY: resource 3 maps PDN_I2S_CNT for >=32 bytes and is exclusively
+    // configured by this probe. Preserve the independent clock-1 enable bit.
+    unsafe {
+        let ptr = mclk.0.as_ptr();
+        ptr.write_volatile(ptr.read_volatile() | 2);
+        let _ = ptr.read_volatile();
     }
     let cfg = mappings.pop().unwrap();
     // CFG11 SPI_CNT is 16-bit. Only SPI2's interface selector is changed.

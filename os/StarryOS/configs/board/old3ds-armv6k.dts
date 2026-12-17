@@ -31,7 +31,7 @@
     };
     input@10146000 {
         compatible = "nintendo,3ds-input";
-        reg = <0x10146000 0x20>, <0x10142800 0x20>, <0x101401c0 0x20>;
+        reg = <0x10146000 0x20>, <0x10142800 0x20>, <0x101401c0 0x20>, <0x10141220 0x20>;
     };
     framebuffer@23ef0000 {
         compatible = "nintendo,luma-firm-framebuffer";

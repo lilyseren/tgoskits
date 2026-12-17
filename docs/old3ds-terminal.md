@@ -88,3 +88,31 @@ cat读回Hello from GNU Nano on StarryOS ARM32.，NANO_EDIT_SAVE_EXIT:0。
 - neofetch-7.1.0: SHA-256 3dc33493e54029fb1528251552093a9f9a2894fcf94f9c3a6f809136a42348c7
 - nano-8.3.tar.xz: SHA-256 551b717b2e28f7e90f749323686a1b5bbbd84cfa1390604d854a3ca3778f111e
 - ncurses-6.5.tar.gz: SHA-256 136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6
+
+
+## 2026-12-17 实机反馈后的触摸初始化修正
+
+用户报告 v9 下屏首帧 161 ms、实体 A 键可回车，但触摸无响应，启动日志明确为
+`3DS touch unavailable: device is unavailable`。这说明驱动初始化失败后禁用了
+CODEC，不是用户态键盘点击区域问题；也不能把 Bash 后续持续卡顿归因于
+反复执行触摸 SPI 超时，因为该失败路径已经移除了 CODEC。
+
+核对 libn3ds 的 CODEC 初始化及 PDN 寄存器说明，发现此前没有启用 CODEC
+所连接的 MCLK2。输入 FDT 现在显式提供第四个资源 PDN_I2S_CNT
+(0x10141220)，驱动以 8 位读改写使能 bit 1，保留独立的 MCLK1 位，读回完成
+设备写入后再进行 SPI 配置。不重置音频设备，不引入 ARM9 输入服务或共享
+内核特殊路径。SPI 超时会记录寄存器偏移、掩码和读值；ADC 控制校验失败会
+记录实际读回值，避免继续只显示不可用。
+
+来源：
+- https://github.com/profi200/libn3ds/blob/master/source/arm11/drivers/codec.c
+- https://github.com/profi200/libn3ds/blob/master/include/arm11/drivers/pdn.h
+
+这是缺失时钟前置条件的修正候选。QEMU RealView 没有 3DS CODEC，不能
+证明真实触摸恢复，仍需实机确认。未宣称修复 Bash 启动延迟或逐字输出。
+
+本次检查：cargo fmt 与 git diff --check 通过；原 cargo xtask starry build
+Old3DS ARMv6K 单核配置通过（release，152.51 s）。定向 ax-driver Clippy
+45 项通过，第 46 项 sg2002-dwc2 因离线缺 bit-struct 0.3.2 失败，余 16 项
+未执行；该宿主矩阵不覆盖 ARM 专有驱动代码，ARM 代码以目标构建为证。
+本次不重复运行不能模拟 CODEC 的 RealView；没有新增实机通过结论。
