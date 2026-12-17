@@ -83,6 +83,10 @@ struct PreparedSignalHandler {
     restorer: usize,
     add_blocked: SignalSet,
     use_sigaltstack: bool,
+    #[cfg(target_arch = "arm")]
+    realtime: bool,
+    #[cfg(target_arch = "arm")]
+    default_restorer: bool,
 }
 
 /// Thread-level signal manager.
@@ -341,6 +345,10 @@ impl ThreadSignalManager {
                         restorer,
                         add_blocked,
                         use_sigaltstack: action.flags.contains(SignalActionFlags::ONSTACK),
+                        #[cfg(target_arch = "arm")]
+                        realtime: action.flags.contains(SignalActionFlags::SIGINFO),
+                        #[cfg(target_arch = "arm")]
+                        default_restorer: action.restorer.is_none(),
                     }),
                 )
             }
@@ -391,7 +399,7 @@ impl ThreadSignalManager {
                 fpstate,
             )
         };
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
         let _ = fpstate;
         #[cfg(not(target_arch = "x86_64"))]
         let aligned_sp = {
@@ -416,6 +424,7 @@ impl ThreadSignalManager {
         let ucontext = {
             let mut context = UContext::new(uctx, prepared.restore_blocked);
             context.stack = self.stack();
+            context.set_fpstate(fpstate);
             context
         };
         let frame_ptr = aligned_sp as *mut SignalFrame;
@@ -441,7 +450,21 @@ impl ThreadSignalManager {
         }
 
         uctx.set_ip(prepared.handler);
-        uctx.set_sp(aligned_sp);
+        #[cfg(target_arch = "arm")]
+        {
+            uctx.set_ip(prepared.handler & !1);
+            uctx.cpsr = (uctx.cpsr & !32) | ((prepared.handler & 1) << 5);
+        }
+        #[cfg(target_arch = "arm")]
+        let handler_sp = aligned_sp
+            + if prepared.realtime {
+                0
+            } else {
+                offset_of!(SignalFrame, ucontext)
+            };
+        #[cfg(not(target_arch = "arm"))]
+        let handler_sp = aligned_sp;
+        uctx.set_sp(handler_sp);
         uctx.set_arg0(prepared.signo as _);
         uctx.set_arg1(aligned_sp + offset_of!(SignalFrame, siginfo));
         uctx.set_arg2(aligned_sp + offset_of!(SignalFrame, ucontext));
@@ -457,7 +480,16 @@ impl ThreadSignalManager {
             }
             uctx.set_sp(new_sp);
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(target_arch = "arm")]
+        uctx.set_ra(
+            prepared.restorer
+                + if !prepared.realtime && prepared.default_restorer {
+                    crate::arch::LEGACY_TRAMPOLINE_OFFSET
+                } else {
+                    0
+                },
+        );
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
         uctx.set_ra(prepared.restorer);
 
         *self.blocked.lock_irqsave() |= prepared.add_blocked;
@@ -580,31 +612,95 @@ impl ThreadSignalManager {
         if !crate::arch::SIGNAL_HANDLERS_SUPPORTED {
             return Err(crate::SignalError::Unsupported);
         }
+        #[cfg(target_arch = "arm")]
+        if uctx.sp() & 7 != 0 {
+            return Err(starry_vm::VmError::BadAddress.into());
+        }
         let frame_ptr = uctx.sp() as *const SignalFrame;
         // copy the saved frame back from uspace
         let frame: SignalFrame = unsafe { frame_ptr.vm_read_uninit(vm)?.assume_init() };
 
-        #[cfg(target_arch = "x86_64")]
-        let restored_fpstate = crate::arch::SignalFpState::restore(vm, frame.ucontext.fpstate())?;
-
-        // RISC-V mcontext restores every user-visible register. Preserve the
-        // live kernel-owned sstatus instead of copying it from the user stack.
-        #[cfg(not(any(target_arch = "riscv64", target_arch = "arm")))]
+        #[cfg(target_arch = "arm")]
         {
-            *uctx = frame.uctx;
+            self.restore_arm_context(uctx, &frame.ucontext, true)
         }
-        frame.ucontext.mcontext.restore(uctx);
-
-        *self.blocked.lock_irqsave() = frame.ucontext.sigmask;
         #[cfg(not(target_arch = "arm"))]
-        if frame.used_sigaltstack != 0 {
-            self.leave_stack();
+        {
+            #[cfg(target_arch = "x86_64")]
+            let restored_fpstate =
+                crate::arch::SignalFpState::restore(vm, frame.ucontext.fpstate())?;
+            #[cfg(not(target_arch = "riscv64"))]
+            {
+                *uctx = frame.uctx;
+            }
+            frame.ucontext.mcontext.restore(uctx);
+            *self.blocked.lock_irqsave() = frame.ucontext.sigmask;
+            if frame.used_sigaltstack != 0 {
+                self.leave_stack();
+            }
+            self.possibly_has_signal.store(true, Ordering::Release);
+            #[cfg(target_arch = "x86_64")]
+            return Ok(restored_fpstate);
+            #[cfg(not(target_arch = "x86_64"))]
+            Ok(())
         }
+    }
+
+    /// Restores Linux ARM's legacy sigframe, which begins at ucontext.
+    #[cfg(target_arch = "arm")]
+    pub fn restore_legacy<I: VmIo>(
+        &self,
+        vm: &mut I,
+        uctx: &mut UserContext,
+    ) -> SignalResult<crate::arch::SignalFpRestore> {
+        if uctx.sp() & 7 != 0 {
+            return Err(starry_vm::VmError::BadAddress.into());
+        }
+        // SAFETY: checked VM copying initializes a complete integer-only ABI
+        // context; no user references or private kernel state are accepted.
+        let saved = unsafe {
+            (uctx.sp() as *const UContext)
+                .vm_read_uninit(vm)?
+                .assume_init()
+        };
+        self.restore_arm_context(uctx, &saved, false)
+    }
+
+    #[cfg(target_arch = "arm")]
+    fn restore_arm_context(
+        &self,
+        uctx: &mut UserContext,
+        saved: &UContext,
+        restore_altstack: bool,
+    ) -> SignalResult<crate::arch::SignalFpRestore> {
+        let stack = saved.stack;
+        if !saved.mcontext.valid_user_state()
+            || (restore_altstack
+                && (stack.flags
+                    & !(linux_raw_sys::general::SS_DISABLE | linux_raw_sys::general::SS_ONSTACK)
+                    != 0
+                    || (!stack.disabled()
+                        && stack.size < linux_raw_sys::general::MINSIGSTKSZ as usize)))
+        {
+            return Err(starry_vm::VmError::BadAddress.into());
+        }
+        let fpstate = saved.restore_fpstate()?;
+        saved.mcontext.restore(uctx);
+        let mut mask = saved.sigmask;
+        mask.remove(Signo::SIGKILL);
+        mask.remove(Signo::SIGSTOP);
+        *self.blocked.lock_irqsave() = mask;
+        if restore_altstack {
+            self.set_stack(stack);
+        }
+        let configured = *self.stack.lock_irqsave();
+        *self.stack_active_depth.lock_irqsave() = usize::from(
+            !configured.disabled()
+                && uctx.sp() >= configured.sp
+                && uctx.sp() < configured.sp.saturating_add(configured.size),
+        );
         self.possibly_has_signal.store(true, Ordering::Release);
-        #[cfg(target_arch = "x86_64")]
-        return Ok(restored_fpstate);
-        #[cfg(not(target_arch = "x86_64"))]
-        Ok(())
+        Ok(fpstate)
     }
 
     /// Publishes a synchronous signal to this thread without scheduling it.

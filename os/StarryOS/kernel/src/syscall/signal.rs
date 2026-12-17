@@ -105,11 +105,12 @@ pub fn sys_rt_sigaction(
     }
 
     let mut user_memory = UserMemoryProvider::new(current);
-    Ok(current
-        .as_thread()
-        .proc_data
-        .signal
-        .apply_action(&mut user_memory, signo, new_action, oldact)?)
+    Ok(current.as_thread().proc_data.signal.apply_action(
+        &mut user_memory,
+        signo,
+        new_action,
+        oldact,
+    )?)
 }
 
 pub fn sys_rt_sigpending(
@@ -483,7 +484,9 @@ pub fn sys_rt_sigreturn(
     current: &crate::task::UserTaskRef,
     uctx: &mut UserContext,
 ) -> crate::StarryResult<isize> {
+    #[cfg(not(target_arch = "arm"))]
     block_next_signal();
+    #[cfg(not(target_arch = "arm"))]
     let mut user_memory = UserMemoryProvider::new(current);
     #[cfg(target_arch = "x86_64")]
     {
@@ -497,11 +500,14 @@ pub fn sys_rt_sigreturn(
             None => ax_runtime::thread::reset_current_user_fp_state()?,
         }
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "arm")]
+    return sys_arm_sigreturn(current, uctx, true);
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
     current
         .as_thread()
         .signal()
         .restore(&mut user_memory, uctx)?;
+    #[cfg(not(target_arch = "arm"))]
     Ok(uctx.retval() as isize)
 }
 
@@ -656,6 +662,11 @@ pub fn sys_sigaltstack(
 
     if let Some(ss) = ss.nullable() {
         let ss = unsafe { ss.vm_read_uninit(current)?.assume_init() };
+        #[cfg(target_arch = "arm")]
+        if ss.flags & 0x8000_0000 != 0 {
+            // SS_AUTODISARM requires a separate alternate-stack lifecycle.
+            return Err(StarryError::Unsupported);
+        }
         if sig.stack_active() {
             return Err(StarryError::OperationNotPermitted);
         }
@@ -740,4 +751,31 @@ mod tests {
     fn signal_sigset_and_signo_validation_rules_hold() {
         assert!(super::signal_sigset_and_signo_validation_rules_hold_for_test());
     }
+}
+
+/// Linux ARM has distinct legacy and realtime signal return wire frames.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_sigreturn(
+    current: &UserTaskRef,
+    uctx: &mut UserContext,
+    realtime: bool,
+) -> crate::StarryResult<isize> {
+    let mut memory = UserMemoryProvider::new(current);
+    let signal = current.as_thread().signal();
+    let result = if realtime {
+        signal.restore(&mut memory, uctx)
+    } else {
+        signal.restore_legacy(&mut memory, uctx)
+    };
+    match result {
+        Ok(state) => {
+            block_next_signal();
+            ax_runtime::thread::replace_current_user_fp_state(state)?;
+        }
+        Err(_) => {
+            ax_runtime::thread::reset_current_user_fp_state()?;
+            signal.force_signal(SignalInfo::new_kernel(Signo::SIGSEGV), false);
+        }
+    }
+    Ok(uctx.retval() as isize)
 }

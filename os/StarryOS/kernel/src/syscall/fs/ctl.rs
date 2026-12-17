@@ -13,8 +13,8 @@ use core::{
 use ax_fs_ng::vfs::{FsContext, current_fs_context, sync_all_cached_files};
 use ax_runtime::hal::time::wall_time;
 use axfs_ng_vfs::{
-    CreateAttr, CreateSpec, DeviceId, DirectoryCursor, FileExtentTarget, MetadataUpdate, NodePermission, NodeType,
-    RenameOptions, VfsError, path::Path,
+    CreateAttr, CreateSpec, DeviceId, DirectoryCursor, FileExtentTarget, MetadataUpdate,
+    NodePermission, NodeType, RenameOptions, VfsError, path::Path,
 };
 use linux_raw_sys::{
     general::*,
@@ -418,7 +418,11 @@ pub fn sys_mknodat(
     if spec.device().is_some() && !is_whiteout && !cred.has_cap_mknod() {
         return Err(StarryError::OperationNotPermitted);
     }
-    let attr = CreateAttr::new(NodePermission::from_bits_truncate(perm as u16), cred.fsuid, cred.fsgid);
+    let attr = CreateAttr::new(
+        NodePermission::from_bits_truncate(perm as u16),
+        cred.fsuid,
+        cred.fsgid,
+    );
     let mutation_cred = PosixCredPolicy(&cred);
     let resolve_dirfd = if path.starts_with('/') {
         AT_FDCWD
@@ -754,7 +758,7 @@ pub fn sys_symlinkat(
     })
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_readlink(
     current: &UserTaskRef,
     path: *const c_char,

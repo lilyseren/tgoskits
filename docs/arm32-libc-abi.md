@@ -135,3 +135,43 @@ ARM/Thumb handler返回状态和坏帧处理还需接通后才能开放。
 cargo xtask clippy --package starry-signal 的1项通过。cargo fmt、定向rustfmt
 与diff --check执行。处理器注册门禁未开放，本批未运行用户信号或实机，
 未新增QEMU回归，也未生成替换固件。独立unsafe/领域审查仍待完成。
+
+## ARM32 信号与实际 Shell 检查点（2026-12-17）
+
+本节取代上节“处理器门禁仍关闭”的当前状态；上节保留为历史记录。
+ARM/Thumb handler、传统/实时返回、VFP辅助记录和备用栈已接入原信号管理器。
+整数现场不接受用户模式以外的CPSR，TLS仍由内核私有上下文保存。
+坏信号帧走原SIGSEGV投递；未实现SS_AUTODISARM，不能视为完整信号兼容。
+
+异常入口修复只属于通用ARM后端：异步IRQ可能打断4字节对齐的函数序言，
+完整保存寄存器后将现场调整至8字节对齐，返回恢复确切原SP。
+此前同一shell管道工作负载出现TTBR0=0；修复后无调试器修改的原内核运行通过。
+没有改写共享调度器。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| rt_sigaction/ARM 174 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/signal.c) | 安装处理器，ARM/Thumb入口及SA_SIGINFO帧 | sys_rt_sigaction → 原ProcessSignalManager → ThreadSignalManager::install_signal_handler | 无法确认 | 实际musl和Bash handler运行；完整flags/错误顺序未确认 |
+| rt_sigreturn/ARM 173 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/signal.c) | 恢复整数/VFP/掩码/备用栈，坏帧SIGSEGV | sys_arm_sigreturn → 原ThreadSignalManager::restore → ARM UContext → 原线程FP事务 | 无法确认 | ARM/Thumb、备用栈、VFP D0及坏帧子进程检查通过；正式套件待接入 |
+| sigreturn/ARM 119 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/signal.c) | 传统帧从SP恢复，不把它解释成rt_sigframe | sys_arm_sigreturn(false) → restore_legacy → 原掩码和上下文 | 无法确认 | 入口已实现；传统处理器直接运行证据不足 |
+| sigaltstack/ARM 186 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/signal.c) | 配置线程备用信号栈并维护活跃状态 | 原sys_sigaltstack → ThreadSignalManager备用栈；rt返回校验后恢复 | 无法确认 | musl SA_ONSTACK运行通过；SS_AUTODISARM明确不支持 |
+| pipe/ARM 42 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/pipe.c) | 写回两个fd并创建同一管道对象 | sys_pipe → 原sys_pipe2 → 原fd表/管道 | 无法确认 | ash和Bash实际管道通过；错误回滚待测 |
+| dup2/ARM 63 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/file.c) | 在指定fd安装共享打开文件描述 | sys_dup2 → 原fd表替换逻辑 | 无法确认 | shell重定向通过；完整边界待测 |
+| readlink/ARM 85 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/stat.c) | 返回链接内容，不追加NUL | sys_readlink → 原sys_readlinkat → 原VFS | 无法确认 | 编译通过；直接运行待测 |
+| access/ARM 33 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | 按真实凭据检查权限 | sys_access → 原sys_faccessat → 原VFS/凭据 | 无法确认 | shell运行间接证据；权限边界待测 |
+| getpgrp/ARM 65 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/sys.c) | 返回当前进程组ID | sys_getpgrp → 原sys_getpgid → 原进程组 | 无法确认 | 编译通过；交互作业控制待测 |
+| fcntl64/ARM 221 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/fcntl.c) | 标量控制与64位文件锁结构分流 | sys_arm_fcntl64 → 原sys_fcntl，宽锁命令拒绝 | 无法确认 | shell标量操作运行；宽锁12..14/36..38明确不支持 |
+| clock_gettime64/ARM 403 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/kernel/time/posix-timers.c) | 输出16字节kernel_timespec | sys_clock_gettime64 → 共用clock_value → 原时钟所有者 | 无法确认 | musl shell运行通过；各clock ID/错误顺序待测 |
+| sendfile64/ARM 239 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 通过64位offset执行文件传输 | 原sys_sendfile → 原fd/传输helper | 无法确认 | 入口编译；原helper大偏移仍有限制 |
+| sendfile/ARM 187 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | native offset指向4字节off_t | ARM dispatch非NULL offset明确拒绝；NULL走原sys_sendfile | 无法确认 | 防止错误8字节访问；native显式offset尚未实现 |
+
+原xtask ARMv6K构建成功，QEMU日志qemu-shells-aligned/uart.log记录
+ARM32 musl: signal handler altstack VFP return PASS、
+ARM32 musl: malformed signal frame rejected PASS、
+BusyBox ash和GNU Bash 5.2.37各自的SIGNAL_TRAP与PIPE_EXEC_WAIT PASS，
+最后STARRY_ARM32_BUSYBOX_BASH_MILESTONE_PASS。此工作负载是脚本运行，
+不冒充实机交互键盘或完整Linux ABI回归。
+
+ax-cpu/ax-runtime/starry-signal共73项Clippy已通过；
+之后内核矩阵在首项缺aarch64-linux-musl-gcc处阻塞。
+最终异常对齐修复后ax-cpu与starry-signal的44项通过。
+独立安全/领域审查、正式ARM系统调用套件和本批实机验证未完成。

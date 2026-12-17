@@ -623,7 +623,7 @@ pub fn sys_dup(old_fd: c_int) -> StarryResult<isize> {
     dup_fd(old_fd, false)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_dup2(old_fd: c_int, new_fd: c_int) -> StarryResult<isize> {
     if old_fd == new_fd {
         get_file_like(new_fd)?;
@@ -863,4 +863,19 @@ mod tests {
     fn pipe_size_rounding_and_rejection_rules_hold() {
         assert!(super::pipe_size_rounding_and_rejection_rules_hold_for_test());
     }
+}
+
+/// ARM fcntl64 shares scalar commands, but wide lock records need conversion.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_fcntl64(
+    current: &crate::task::UserTaskRef,
+    fd: c_int,
+    cmd: c_int,
+    arg: usize,
+) -> crate::StarryResult<isize> {
+    if matches!(cmd, 12..=14 | 36..=38) {
+        // Do not pass a Linux flock64 pointer to the native flock decoder.
+        return Err(StarryError::Unsupported);
+    }
+    sys_fcntl(current, fd, cmd, arg)
 }

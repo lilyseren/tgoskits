@@ -74,7 +74,7 @@ pub fn sys_getpgid(current: &UserTaskRef, pid: u32) -> StarryResult<isize> {
         .get() as _)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_getpgrp(current: &UserTaskRef) -> StarryResult<isize> {
     let group = current.as_thread().proc_data.proc.group();
     Ok(current_view(current)

@@ -192,7 +192,7 @@ pub fn sys_statx(
     Ok(0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_access(
     current: &crate::task::UserTaskRef,
     path: *const c_char,

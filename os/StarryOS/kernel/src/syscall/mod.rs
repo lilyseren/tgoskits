@@ -433,7 +433,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::readlink => sys_readlink(
             current,
             uctx.arg0() as _,
@@ -491,9 +491,11 @@ pub fn handle_syscall(
             uctx.arg2() as _,
         ),
         Sysno::dup => sys_dup(uctx.arg0() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::dup2 => sys_dup2(uctx.arg0() as _, uctx.arg1() as _),
         Sysno::dup3 => sys_dup3(uctx.arg0() as _, uctx.arg1() as _, uctx.arg2() as _),
+        #[cfg(target_arch = "arm")]
+        Sysno::fcntl64 => sys_arm_fcntl64(current, uctx.arg0() as _, uctx.arg1() as _, uctx.arg2()),
         Sysno::fcntl => sys_fcntl(
             current,
             uctx.arg0() as _,
@@ -680,6 +682,20 @@ pub fn handle_syscall(
             uctx.arg2(),
             uctx.arg3() as _,
         ),
+        #[cfg(target_arch = "arm")]
+        Sysno::sendfile64 => sys_sendfile(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::sendfile if uctx.arg2() != 0 => {
+            // Native ARM off_t is four bytes. Never pass it to the existing
+            // eight-byte sendfile64 decoder until its conversion is provided.
+            Err(StarryError::Unsupported)
+        }
         Sysno::sendfile => sys_sendfile(
             current,
             uctx.arg0() as _,
@@ -830,7 +846,7 @@ pub fn handle_syscall(
 
         // pipe
         Sysno::pipe2 => sys_pipe2(current, uctx.arg0() as _, uctx.arg1() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::pipe => sys_pipe2(current, uctx.arg0() as _, 0),
 
         // event
@@ -906,7 +922,7 @@ pub fn handle_syscall(
             uctx.arg3() as _,
             uctx.arg4() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::access => sys_access(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::faccessat => sys_faccessat2(
             current,
@@ -1252,7 +1268,7 @@ pub fn handle_syscall(
         Sysno::getsid => sys_getsid(current, uctx.arg0() as _),
         Sysno::setsid => sys_setsid(current),
         Sysno::getpgid => sys_getpgid(current, uctx.arg0() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::getpgrp => sys_getpgrp(current),
         Sysno::setpgid => sys_setpgid(current, uctx.arg0() as _, uctx.arg1() as _),
 
@@ -1273,6 +1289,8 @@ pub fn handle_syscall(
         ),
         Sysno::rt_sigpending => sys_rt_sigpending(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::rt_sigreturn => sys_rt_sigreturn(current, uctx),
+        #[cfg(target_arch = "arm")]
+        Sysno::sigreturn => sys_arm_sigreturn(current, uctx, false),
         Sysno::rt_sigtimedwait => sys_rt_sigtimedwait(
             current,
             uctx,
@@ -1417,6 +1435,10 @@ pub fn handle_syscall(
         Sysno::alarm => sys_alarm(current, uctx.arg0() as _),
         Sysno::gettimeofday => sys_gettimeofday(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::times => sys_times(current, uctx.arg0() as _),
+        #[cfg(target_arch = "arm")]
+        Sysno::clock_gettime64 => {
+            sys_arm_clock_gettime64(current, uctx.arg0() as _, uctx.arg1() as _)
+        }
         Sysno::clock_gettime => sys_clock_gettime(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::clock_settime => sys_clock_settime(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::clock_getres => sys_clock_getres(current, uctx.arg0() as _, uctx.arg1() as _),

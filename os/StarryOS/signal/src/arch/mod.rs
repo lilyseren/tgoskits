@@ -19,11 +19,11 @@ cfg_if::cfg_if! {
     }
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
 #[derive(Default)]
 pub struct SignalFpState;
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
 pub type SignalFpRestore = ();
 
 pub fn signal_trampoline_address() -> usize {
@@ -34,5 +34,5 @@ pub fn signal_trampoline_address() -> usize {
     signal_trampoline.as_ptr() as usize
 }
 
-/// ARM32 still lacks VFP signal records and the Linux rt_sigframe transport.
-pub const SIGNAL_HANDLERS_SUPPORTED: bool = !cfg!(target_arch = "arm");
+/// Whether this architecture provides a user signal-frame backend.
+pub const SIGNAL_HANDLERS_SUPPORTED: bool = true;

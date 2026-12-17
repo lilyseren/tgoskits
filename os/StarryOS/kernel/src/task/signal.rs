@@ -397,14 +397,21 @@ pub(crate) fn check_signals_with_outcome(
             }
         },
         || {
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
             {
                 let state = ax_runtime::thread::capture_current_user_fp_state().expect(
                     "signal delivery must capture FPU state from ordinary current task context",
                 );
+                #[cfg(target_arch = "arm")]
+                {
+                    let mut handler_state = state;
+                    handler_state.fpscr &= !((7 << 16) | (3 << 20));
+                    ax_runtime::thread::replace_current_user_fp_state(handler_state)
+                        .expect("signal handler VFP state installation");
+                }
                 starry_signal::arch::SignalFpState::new(state)
             }
-            #[cfg(not(target_arch = "x86_64"))]
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "arm")))]
             {
                 starry_signal::arch::SignalFpState
             }

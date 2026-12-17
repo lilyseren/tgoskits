@@ -146,6 +146,15 @@ pub fn sys_clock_gettime(
     clock_id: __kernel_clockid_t,
     ts: *mut timespec,
 ) -> crate::StarryResult<isize> {
+    let now = clock_value(current, clock_id)?;
+    write_timespec(current, ts, timespec::from_time_value(now))?;
+    Ok(0)
+}
+
+fn clock_value(
+    current: &crate::task::UserTaskRef,
+    clock_id: __kernel_clockid_t,
+) -> crate::StarryResult<TimeValue> {
     let now = match clock_id as u32 {
         CLOCK_REALTIME | CLOCK_REALTIME_COARSE => wall_time(),
         CLOCK_MONOTONIC | CLOCK_MONOTONIC_RAW | CLOCK_MONOTONIC_COARSE | CLOCK_BOOTTIME => {
@@ -163,7 +172,28 @@ pub fn sys_clock_gettime(
             return Err(StarryError::InvalidInput);
         }
     };
-    write_timespec(current, ts, timespec::from_time_value(now))?;
+    Ok(now)
+}
+
+/// ARM time64 output keeps seconds and nanoseconds as signed 64-bit fields.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_clock_gettime64(
+    current: &crate::task::UserTaskRef,
+    clock_id: __kernel_clockid_t,
+    output: *mut __kernel_timespec,
+) -> crate::StarryResult<isize> {
+    let now = clock_value(current, clock_id)?;
+    let output = UserPtr::<__kernel_timespec>::from(output);
+    output.write_field(
+        current,
+        offset_of!(__kernel_timespec, tv_sec),
+        now.as_secs() as i64,
+    )?;
+    output.write_field(
+        current,
+        offset_of!(__kernel_timespec, tv_nsec),
+        i64::from(now.subsec_nanos()),
+    )?;
     Ok(0)
 }
 
