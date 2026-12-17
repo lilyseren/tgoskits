@@ -6,7 +6,7 @@
     #address-cells = <1>;
     #size-cells = <1>;
     interrupt-parent = <&gic>;
-    chosen { bootargs = "init=/init fbcon=manual"; };
+    chosen { bootargs = "init=/init"; };
     memory@20000000 { device_type = "memory"; reg = <0x20000000 0x08000000>; };
     cpus {
         #address-cells = <1>; #size-cells = <0>;
@@ -35,6 +35,6 @@
     };
     framebuffer@23ef0000 {
         compatible = "nintendo,luma-firm-framebuffer";
-        reg = <0x23ef0000 0x20>, <0x18000000 0x00600000>;
+        reg = <0x23ef0000 0x20>, <0x18000000 0x00600000>, <0x10400400 0x200>;
     };
 };

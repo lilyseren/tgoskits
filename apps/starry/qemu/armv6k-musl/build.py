@@ -81,7 +81,6 @@ if a.interactive:
     file('etc/group', b'root:x:0:\n', 0o100644)
     file('root/.bashrc', b'export PS1="starry:\\w# "\nexport TERM=vt100\nexport TERMINFO=/usr/share/terminfo\n'
         b'export LC_ALL=C\nprintf "\\nTry: neofetch --off, nano /tmp/note, ls, ps, free\\n"\n'
-        b'printf "Screen: ./enable-fb0.sh (one-way until reboot)\\n"\n'
         b'if [ -f /etc/terminal-startup.sh ]; then . /etc/terminal-startup.sh; fi\n', 0o100644)
     file('root/enable-fb0.sh', b'#!/bin/sh\nset -e\nprintf "1\\n" > /sys/class/vtconsole/vtcon1/bind\n')
     file('bin/enable-fb0', b'#!/bin/sh\nexec /root/enable-fb0.sh\n')

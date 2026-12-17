@@ -371,3 +371,12 @@ fbcon=manual，默认保留早期顶屏，/sys/class/vtconsole/vtcon1/bind写1�
 不要让顶屏的后台fb刷新覆盖未退役的早期输出；底屏可独立服务用户键盘。
 输入资源在板级FDT；用户态通过原evdev和PTY交互，不增加ARM9内核。
 实机触摸校准与性能未确认，设计和当前证据见docs/old3ds-terminal.md。
+
+### v9原生扫描存储
+
+Old3DS改为驱动通过原RDIF Backing/current_state向ax-gpu提供保留CPU映射，
+原fbdev接管此显存，不能在刷新任务中复制/转置整帧。PDC资源来自板级FDT第三项reg。
+fb0原生240x400、fb1原生240x320、stride720、rotate=1；渲染器/应用在写入坐标处旋转。
+用户通过原mmap2映射显存，不增加VM或syscall旁路；原生scanout不启动fb-refresh线程。
+默认恢复原devfs后的自动文字控制台接管。D-cache仍关闭，实机吞吐量待用户验证。
+设计、资源和安全证明见docs/design/old3ds-native-scanout.md。

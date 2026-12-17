@@ -11,6 +11,9 @@ struct EarlySurface {
     buffers: heapless::Vec<usize, 4>,
     mailbox: usize,
     bottom: heapless::Vec<usize, 2>,
+    vram_paddr: usize,
+    vram_vaddr: usize,
+    vram_size: usize,
 }
 type Framebuffer = TextConsole<[u8; CELLS], EarlySurface>;
 static FRAMEBUFFER: BootCell<Option<Framebuffer>> = BootCell::new(None);
@@ -134,6 +137,9 @@ pub(crate) fn initialize() -> bool {
                 buffers,
                 mailbox: mailbox_paddr,
                 bottom,
+                vram_paddr: vram,
+                vram_vaddr: mapped,
+                vram_size,
             },
         )
     });
@@ -241,6 +247,9 @@ impl Surface for EarlySurface {
 /// Snapshot of retained display resources; no borrowed early renderer escapes.
 #[derive(Clone, Copy)]
 pub struct DisplayResources {
+    pub vram_paddr: usize,
+    pub vram_vaddr: usize,
+    pub vram_size: usize,
     pub mailbox: usize,
     pub buffers: [usize; 4],
     pub count: usize,
@@ -265,6 +274,9 @@ pub fn display_resources_at(index: usize) -> Option<DisplayResources> {
         let mut buffers = [0; 4];
         buffers[..source.len()].copy_from_slice(source);
         Some(DisplayResources {
+            vram_paddr: surface.vram_paddr,
+            vram_vaddr: surface.vram_vaddr,
+            vram_size: surface.vram_size,
             mailbox: surface.mailbox,
             buffers,
             count: source.len(),

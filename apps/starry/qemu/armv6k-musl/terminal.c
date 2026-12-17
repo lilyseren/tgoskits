@@ -15,15 +15,17 @@
 #include <string.h>
 #include <errno.h>
 #include <signal.h>
+#include <sys/mman.h>
+#include <time.h>
 #include "keyboard-font.h"
 enum { CHAR, SEND, SHIFT, CTRL, ALT, SYMBOL, FUNCTION, FUNCTION_FIRST, CALIBRATE };
 struct key { int x,y,w,h,action; char label[16],text[20]; };
 struct event { int32_t sec,usec; uint16_t type,code; int32_t value; };
 static struct key keys[64];
-static int nkeys,page,shift,ctrl,alt,fb=-1,master=-1,stride=960;
+static int nkeys,page,shift,ctrl,alt,fb=-1,master=-1,stride=960,fb_height=240,native_rotation;
 static unsigned char *pixels,tx[4096];
 static size_t tx_count;
-static int selected=-1,redraw=1;
+static int selected=-1,redraw=1,pixels_mapped;
 static int32_t raw_x,raw_y;
 static int touch_down,previous_down;
 static int calibrated,cal_step,cal_x1,cal_y1,cal_x2,cal_y2;
@@ -114,7 +116,7 @@ static void layout(void) {
 }
 static void pixel(int x,int y) {
     if((unsigned)x>=320 || (unsigned)y>=240)return;
-    unsigned char *p=pixels+y*stride+x*3;p[0]=p[1]=p[2]=255;
+    unsigned char *p=pixels+(native_rotation ? x*stride+(239-y)*3 : y*stride+x*3);p[0]=p[1]=p[2]=255;
 }
 static void label(int x,int y,const char *text) {
     for(size_t i=0;text[i];i++) {
@@ -129,7 +131,7 @@ static void outline(const struct key *k,int margin) {
     for(int y=top;y<=bottom;y++){pixel(left,y);pixel(right,y);}
 }
 static void draw(void) {
-    layout();memset(pixels,0,(size_t)stride*240);
+    layout();memset(pixels,0,(size_t)stride*fb_height);
     char title[64];
     snprintf(title,sizeof(title),"%s  %s%s%s",page==0?"ABC":page==1?"SYMBOLS":page==2?"FN 1/3":page==3?"FN 2/3":page==4?"FN 3/3: BUTTONS":"TOUCH CALIBRATION",
         ctrl?"CTRL ":"",shift?"SHIFT ":"",alt?"ALT":"");
@@ -149,8 +151,8 @@ static void draw(void) {
         if(i==selected || (k->action==CTRL && ctrl) || (k->action==SHIFT && shift) || (k->action==ALT && alt))outline(k,3);
         label(k->x+(k->w-(int)strlen(k->label)*8)/2,k->y+(k->h-16)/2,k->label);
     }
-    if(fb>=0) {
-        size_t total=(size_t)stride*240,offset=0;
+    if(fb>=0 && !pixels_mapped) {
+        size_t total=(size_t)stride*fb_height,offset=0;
         while(offset<total) {
             ssize_t count=pwrite(fb,pixels+offset,total-offset,offset);
             if(count<0 && errno==EINTR)continue;
@@ -218,11 +220,13 @@ static void prepare_fb(void) {
     fb=open("/dev/fb1",O_RDWR|O_CLOEXEC);
     if(fb<0){perror("bottom /dev/fb1 unavailable");return;}
     uint32_t variable[64]={0},fixed[32]={0};
-    if(ioctl(fb,0x4600,variable)<0 || ioctl(fb,0x4602,fixed)<0 || variable[0]!=320 ||
-       variable[1]!=240 || variable[6]!=24 || fixed[11]<960 || fixed[11]>4096) {
+    if(ioctl(fb,0x4600,variable)<0 || ioctl(fb,0x4602,fixed)<0 || variable[6]!=24 ||
+        !((variable[0]==320 && variable[1]==240 && variable[34]==0) ||
+          (variable[0]==240 && variable[1]==320 && variable[34]==1)) ||
+        fixed[11]<variable[0]*3 || fixed[11]>4096) {
         fputs("Unsupported bottom framebuffer geometry\n",stderr);close(fb);fb=-1;return;
     }
-    stride=fixed[11];
+    stride=fixed[11];fb_height=variable[1];native_rotation=variable[34]==1;
 }
 int main(int argc,char **argv) {
     if(argc>=2 && !strcmp(argv[1],"--preview")) {
@@ -241,8 +245,21 @@ int main(int argc,char **argv) {
            abs(cal_x2-cal_x1)>256 && abs(cal_y2-cal_y1)>256)calibrated=1;
         fclose(cal);
     }
-    prepare_fb();pixels=calloc(stride,240);
+    struct timespec screen_start,screen_end;
+    int timed=clock_gettime(CLOCK_MONOTONIC,&screen_start)==0;
+    prepare_fb();
+    if(fb>=0 && native_rotation) {
+        pixels=mmap(NULL,(size_t)stride*fb_height,PROT_READ|PROT_WRITE,MAP_SHARED,fb,0);
+        if(pixels!=MAP_FAILED)pixels_mapped=1;
+        else {pixels=NULL;perror("framebuffer mmap; using write fallback");}
+    }
+    if(!pixels)pixels=calloc(stride,fb_height);
     if(!pixels){perror("keyboard pixels");return 1;}draw();
+    if(timed && clock_gettime(CLOCK_MONOTONIC,&screen_end)==0)
+        printf("Keyboard ready: first frame %lld ms\n",
+            (long long)(screen_end.tv_sec-screen_start.tv_sec)*1000+
+            (screen_end.tv_nsec-screen_start.tv_nsec)/1000000);
+
     master=posix_openpt(O_RDWR|O_NOCTTY|O_NONBLOCK|O_CLOEXEC);
     if(master<0 || grantpt(master)<0 || unlockpt(master)<0){perror("PTY");return 1;}
     char *name=ptsname(master);if(!name){perror("ptsname");return 1;}
