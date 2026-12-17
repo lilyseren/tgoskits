@@ -59,3 +59,49 @@ StarryOS ARM32 musl /init: libc TLS VFS fork exec wait PASS
 资源限制扩展：同一 init 直接调用 ARM old_getrlimit(76)、ugetrlimit、
 setrlimit，检查八字节结构、旧接口饱和、软限制更新与恢复，以及 EFAULT 优先级。
 完整权限/并发与正式套件覆盖仍未完成。
+
+## BusyBox 与 Bash 用户环境
+
+可选参数需要一起提供：
+
+```sh
+python3 apps/starry/qemu/armv6k-musl/build.py --sysroot ../userland/musl-armv6k \
+  --busybox ../userland/busybox-1.37.0/busybox --bash ../userland/bash-5.2.37/bash
+```
+
+生成的原 newc 包含 /bin/busybox、/bin/sh 链接、/bin/bash 和
+/etc/shell-milestone.sh。原 /init 依次 fork/exec 两种 shell，父进程检查退出状态；
+脚本使用真实信号 trap、管道、重定向、命令替换、外部命令和非零子进程退出。
+最终持续显示 STARRY_ARM32_BUSYBOX_BASH_MILESTONE_PASS。
+这不是交互终端、完整作业控制、OpenRC 或发行版启动证明。
+
+本地源与工具链均在仓库外解压，未把第三方源码或二进制加入本仓库：
+
+| 下载 | SHA-256 |
+| --- | --- |
+| https://busybox.net/downloads/busybox-1.37.0.tar.bz2 | 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4 |
+| https://ftp.gnu.org/gnu/bash/bash-5.2.37.tar.gz | 9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff |
+| https://musl.cc/arm-linux-musleabi-cross.tgz | d70c607101fee5330083463feacf5992892a85b826d1626094500e0c37ec7d25 |
+
+工具链 URL 为可变下载名，应先检查记录的归档摘要；摘要只标识本批实际使用的文件。
+BusyBox 1.37.0 使用 ARCH=arm defconfig，关闭 SHA1_HWACCEL 与 SHA256_HWACCEL，
+保留普通软件哈希；ARM11 不提供配置要求的 SHA 指令。构建示例：
+
+```sh
+make ARCH=arm defconfig
+sed -i 's/CONFIG_SHA1_HWACCEL=y/# CONFIG_SHA1_HWACCEL is not set/; s/CONFIG_SHA256_HWACCEL=y/# CONFIG_SHA256_HWACCEL is not set/' .config
+make -j2 ARCH=arm CROSS_COMPILE=/absolute/path/arm-linux-musleabi-cross/bin/arm-linux-musleabi- CONFIG_STATIC=y EXTRA_CFLAGS='-march=armv6k -marm -mfloat-abi=soft'
+```
+
+Bash 使用工具链 bin 加入 PATH 后：
+
+```sh
+CC=arm-linux-musleabi-gcc CFLAGS='-O2 -march=armv6k -marm -mfloat-abi=soft' LDFLAGS=-static \
+  ./configure --host=arm-linux-musleabi --build=x86_64-pc-linux-gnu \
+  --enable-static-link --without-bash-malloc --disable-nls --disable-readline
+make -j2
+```
+
+禁用的是 Bash 的 readline 编辑界面，并未禁用脚本、管道、信号或进程功能。
+本批 BusyBox 是无外部解释器的静态 PIE，由其 libc 自行处理重定位；
+不能据此推断已验证独立动态加载器及共享库应用。
