@@ -159,7 +159,7 @@ fn do_poll(
     })
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_poll(
     current: &crate::task::UserTaskRef,
     fds: UserPtr<pollfd>,

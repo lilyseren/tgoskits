@@ -175,3 +175,29 @@ ax-cpu/ax-runtime/starry-signal共73项Clippy已通过；
 之后内核矩阵在首项缺aarch64-linux-musl-gcc处阻塞。
 最终异常对齐修复后ax-cpu与starry-signal的44项通过。
 独立安全/领域审查、正式ARM系统调用套件和本批实机验证未完成。
+
+## 交互终端的native poll入口
+
+ARM原生poll编号168使用与x86_64相同的固定8字节pollfd和毫秒标量超时，
+因此只扩展原sys_poll入口和非自动重启分类，不复制等待、fd表或信号逻辑。
+旧ARM select(82)的打包参数和_newselect(142)本批没有顺便开放。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| poll/ARM 168、x86_64 7 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/select.c) | 复制pollfd，毫秒超时；信号返回EINTR并写回revents，不以SA_RESTART自动重启 | dispatch → 原sys_poll → read_poll_fds/do_poll → 原FdPollSet与任务等待 → write_poll_revents | 无法确认 | ARM入口接通；终端集成运行及正式套件结果待追加 |
+| read/ARM 3、x86_64 0、AArch64/RISC-V64/LoongArch64 63 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 按fd对象读取流或设备；支持短读/错误/偏移 | 原sys_read/VFS → 新fb索引、evdev采样或sysfs绑定状态 | 无法确认 | 本批扩展设备集合，完整read语义未重测 |
+| write/ARM 4、x86_64 1、AArch64/RISC-V64/LoongArch64 64 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 按fd权限/偏移写入对象；返回提交长度或错误 | 原sys_write/VFS → fbN映射或vtcon1/bind串行交接 | 无法确认 | 绑定仅支持单向1；解绑明确不支持，非完整Linux VT |
+| pwrite64/ARM 181、x86_64 18、AArch64/RISC-V64/LoongArch64 68 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 显式64位偏移写入，不修改打开文件偏移 | 原sys_pwrite64 → VFS → 索引FrameBuffer::write_at | 无法确认 | 下屏用户终端使用；完整ABI/错误路径待确认 |
+| ioctl(fbdev)/ARM 54、x86_64 16、AArch64/RISC-V64/LoongArch64 29 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 查询当前fb节点对应的几何与映射 | 原sys_ioctl → FrameBuffer(index)::ioctl → 原ax-display对应输出 | 无法确认 | 保留原实现支持范围；本批将主屏单例扩展至索引 |
+| mmap2(fbdev)/ARM 192 | [v6.6](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 在当前进程映射对应fb内存，并保留资源生命周期 | 原sys_mmap2/映射系统 → FrameBuffer::shared_mapping → 该输出Arc<MappableBacking> | 无法确认 | 资源持有复用原路径；本批次屏mmap直接运行待测 |
+
+### Nano触发的_newselect入口
+
+Nano 8.3已在交互PTY中完成编辑、写盘和退出，但QEMU发现它频繁调用
+_newselect得到ENOSYS。该同一工作负载是入口缺失的直接证据。
+现接入原sys_select/do_select，不复制fd集合和等待机制；旧select(82)仍不开放。
+完整Linux超时回写、错误优先级等语义不能由Nano通过推断。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| _newselect/ARM 142 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/select.c) | 五个直接参数、32位fd_set/timeval；等待和EINTR语义 | ARM dispatch → 原sys_select → do_select → 原fd表/等待状态 | 无法确认 | 同一Nano保存流程修复前有ENOSYS；修复后重跑待追加，完整超时回写未确认 |

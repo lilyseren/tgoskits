@@ -218,7 +218,7 @@ fn do_select(
     result
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_select(
     current: &crate::task::UserTaskRef,
     nfds: u32,

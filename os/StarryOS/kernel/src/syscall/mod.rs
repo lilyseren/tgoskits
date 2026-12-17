@@ -75,8 +75,18 @@ pub fn syscall_allows_signal_restart(sysno: usize) -> bool {
 
     // The legacy multiplexing entry points exist in the x86_64 syscall table
     // but not in the generic tables used by riscv64, aarch64, and loongarch64.
+    #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
+    if matches!(sysno, Sysno::poll) {
+        return false;
+    }
+
+    #[cfg(target_arch = "arm")]
+    if matches!(sysno, Sysno::_newselect) {
+        return false;
+    }
+
     #[cfg(target_arch = "x86_64")]
-    if matches!(sysno, Sysno::poll | Sysno::select | Sysno::epoll_wait) {
+    if matches!(sysno, Sysno::select | Sysno::epoll_wait) {
         return false;
     }
 
@@ -725,7 +735,7 @@ pub fn handle_syscall(
         // io mpx
         #[cfg(target_arch = "x86_64")]
         Sysno::pause => sys_ppoll(current, 0usize.into(), 0, 0usize.into(), 0usize.into(), 0),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::poll => sys_poll(
             current,
             uctx.arg0().into(),
@@ -739,6 +749,15 @@ pub fn handle_syscall(
             uctx.arg2().into(),
             uctx.arg3().into(),
             uctx.arg4() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::_newselect => sys_select(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1().into(),
+            uctx.arg2().into(),
+            uctx.arg3().into(),
+            uctx.arg4().into(),
         ),
         #[cfg(target_arch = "x86_64")]
         Sysno::select => sys_select(
