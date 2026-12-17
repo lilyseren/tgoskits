@@ -29,6 +29,18 @@
         reg = <0x17e00620 0x20>;
         /* Exclusively owned as a timer-mode clocksource, not a reset watchdog. */
     };
+    mmc@10100000 {
+        compatible = "nintendo,3ds-sdhc";
+        reg = <0x10100000 0x200>;
+        interrupts = <0 34 1>;
+        clock-frequency = <67027964>;
+        bus-width = <4>;
+        max-frequency = <25000000>;
+        no-1-8-v;
+        no-mmc;
+        no-sdio;
+        read-only;
+    };
     input@10146000 {
         compatible = "nintendo,3ds-input";
         reg = <0x10146000 0x20>, <0x10142800 0x20>, <0x101401c0 0x20>, <0x10141220 0x20>;

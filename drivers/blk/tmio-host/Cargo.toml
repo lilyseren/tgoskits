@@ -1,0 +1,13 @@
+[package]
+name = "tmio-host"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Interrupt-driven TMIO SD/MMC FIFO host backend"
+
+[dependencies]
+sdmmc-host.workspace = true
+dma-api.workspace = true
+mmio-api.workspace = true
+tock-registers.workspace = true

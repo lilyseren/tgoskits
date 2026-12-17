@@ -724,7 +724,8 @@ impl BlockFamily {
                 | "k230-sdhci"
                 | "cvsd"
                 | "starfive-jh7110-mmc"
-                | "phytium-mci",
+                | "phytium-mci"
+                | "tmio-sd",
             ) => Self::Mmc,
             _ => Self::Generic,
         }

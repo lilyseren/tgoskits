@@ -423,3 +423,13 @@ No network/No Vsock提示当作网络故障。v14/v18后续实机有启动停顿
 
 ARM异常出口也须CLREX：仅入口清理不能排除处理程序重新建立的独占预约。
 恢复现场前保证IRQ/FIQ屏蔽。v19三次冷启动仍卡死，v20此修正需实机确认。
+
+### Old3DS SD 资源交接（实机待确认）
+
+ARM9 FIRM stub 在发布 ready 前配置 CFG9_SDMMCCTL，路由 controller3/SD 到ARM11；
+物理地址和IRQ/时钟在Old3DS FDT，通用TMIO CMD/DAT/IRQ核心不包含板级地址。
+原sdmmc-protocol/rdif/块运行时/VFAT/loop/ext4链路复用，不新增磁盘调度器。
+首次板级DTS含read-only；适配器读取该属性提供只读策略。改变策略只需另选DTS，
+package-old3ds-starry.py支持--dts，不改ARM32架构或原内核。
+主机ext4镜像检查通过不代表SD识别、IRQ或实际挂载通过；v20启动修复也尚待实机。
+用户要求暂不测试，继续SD。现有FAT32和文件保留，允许镜像rootfs或保留文件的新分区。

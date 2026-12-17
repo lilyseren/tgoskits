@@ -25,6 +25,13 @@ _start:
     stmia r3, {r4-r9}
     mov r0, #0
     str r0, [r3, #24]
+    /* Route controller 3 to ARM11 and its SD slot, preserving other power bits. */
+    ldr r5, =0x10000020
+    ldrh r6, [r5]
+    orr r6, r6, #0x100
+    bic r6, r6, #0x200
+    bic r6, r6, #1
+    strh r6, [r5]
     mcr p15, 0, r0, c7, c10, 4
     ldr r4, =0x33445352
     str r4, [r3, #-4]

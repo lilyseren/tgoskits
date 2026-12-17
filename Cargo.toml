@@ -150,6 +150,7 @@ exclude = [
 ]
 
 [workspace.dependencies]
+tmio-host = { path = "drivers/blk/tmio-host" }
 axfb-console = { version = "0.1", path = "components/axfb-console" }
 acpi = "=7.0.0-pre2"
 cc = "1"

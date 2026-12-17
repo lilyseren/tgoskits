@@ -24,3 +24,6 @@ mod starfive_mmc;
 
 pub use binding::*;
 pub use irq_bound::IrqBoundBlock;
+
+#[cfg(feature = "tmio-sd")]
+mod tmio;
