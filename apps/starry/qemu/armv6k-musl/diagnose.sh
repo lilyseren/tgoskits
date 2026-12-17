@@ -1,6 +1,7 @@
 #!/bin/sh
 # Observe the original kernel through its existing tracing and proc interfaces.
 set -eu
+/init --irq-rate
 t=/sys/kernel/debug/tracing
 d=/tmp/starry-activity
 mkdir -p "$d"

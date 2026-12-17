@@ -191,3 +191,28 @@ raw_syscalls:sys_enter，记录 /proc/interrupts、/proc/stat 和各用户任务
 原 xtask Old3DS ARMv6K release 构建通过（116.05 s）。v12 FIRM
 13666304字节，SHA-256 e88677284c540dbd001d47d24645e5937dc65fb5a4f3f841335e4cf9647e6fef。
 本批只修改用户态终端与打包材料，没有 Rust 源码改动，不重复运行 Rust Clippy。
+
+
+## v13：修复诊断命令的 mkdir 入口阻塞
+
+用户提供的实机 ps：PID1 /init 0:37，PID2 Bash 0:26，PID3 ps 0:08。
+两次 /proc/interrupts 为101057与120959，差19902，用户估计相隔约2秒。
+此字段实际为 timer_irq_handler 进入调度器定时服务的次数，不能当成所有外设
+中断总数。若间隔准确，对应约9951次/秒；手动输入/慢输出会拉长实际采样
+间隔，尚不能仅凭此把硬件故障定为根因。
+
+原 runtime 周期 tick 生成值确认是10000000ns，另有原有700000ns Fair
+服务请求，不能把全部定时服务都当成周期tick。ARM手册确认Load写入同时更新
+Counter，因此没有根据Linux采用Counter编程的差异擅自认定Load错误。
+过期deadline被转换为单tick和运行时重新发布已经到期的工作，仍需活动证据区分。
+未增加任意最小延迟或改调度算法以压低计数。
+
+ARM mkdir 缺失使 diagnose 在采集前退出，该入口已复用原共享包装接好，
+兼容性表见 docs/arm32-libc-abi.md。diagnose 现在先调用 /init --irq-rate：
+同一普通用户进程读取原/proc计数和CLOCK_MONOTONIC，nanosleep后再采样，
+打印实际间隔与服务次数/秒，然后执行已有原内核trace采集。这个命令无需创建
+目录，可单独运行 /init --irq-rate；默认终端不会运行或周期采样。
+
+用户程序ARM -Wall -Wextra -Werror编译、脚本语法、差异检查通过；
+原 xtask release 内核构建通过，未编译或运行QEMU，尚无v13实机结论。
+FIRM 13667840字节，SHA-256 116785867741a9549a2447a15776a3da74c29e003cdf924a935238383bced50f。

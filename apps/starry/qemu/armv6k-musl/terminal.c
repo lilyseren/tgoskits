@@ -252,7 +252,29 @@ static void prepare_fb(void) {
     }
     stride=fixed[11];fb_height=variable[1];native_rotation=variable[34]==1;
 }
+static int timer_services(unsigned long long *count) {
+    FILE *f=fopen("/proc/interrupts","r");
+    if(!f){perror("open interrupts");return -1;}
+    int valid=fscanf(f,"0: %llu",count)==1;fclose(f);
+    if(!valid){fputs("Cannot parse timer service count\n",stderr);return -1;}
+    return 0;
+}
+static int irq_rate(void) {
+    unsigned long long before,after;
+    struct timespec start,end,remaining={.tv_sec=2};
+    if(clock_gettime(CLOCK_MONOTONIC,&start)<0 || timer_services(&before)<0)return 1;
+    while(nanosleep(&remaining,&remaining)<0)
+        if(errno!=EINTR){perror("activity sleep");return 1;}
+    if(timer_services(&after)<0 || clock_gettime(CLOCK_MONOTONIC,&end)<0)return 1;
+    long long ns=(long long)(end.tv_sec-start.tv_sec)*1000000000+end.tv_nsec-start.tv_nsec;
+    if(ns<=0 || after<before){fputs("Invalid activity counter interval\n",stderr);return 1;}
+    printf("Timer service count: %llu -> %llu\n",before,after);
+    printf("Measured interval: %lld ms, rate: %llu /s\n",ns/1000000,
+           (after-before)*1000000000ULL/(unsigned long long)ns);
+    return 0;
+}
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--irq-rate"))return irq_rate();
     if(argc>=2 && !strcmp(argv[1],"--preview")) {
         if(argc==3)page=atoi(argv[2]);
         pixels=calloc(stride,240);if(!pixels)return 1;
