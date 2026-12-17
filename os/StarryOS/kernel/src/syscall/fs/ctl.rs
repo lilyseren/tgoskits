@@ -631,7 +631,7 @@ pub fn sys_linkat(
     Ok(0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_link(
     current: &UserTaskRef,
     old_path: *const c_char,
@@ -687,12 +687,12 @@ pub fn sys_unlinkat(
     result
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_rmdir(current: &UserTaskRef, path: *const c_char) -> StarryResult<isize> {
     sys_unlinkat(current, AT_FDCWD, path, AT_REMOVEDIR as _)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_unlink(current: &UserTaskRef, path: *const c_char) -> StarryResult<isize> {
     sys_unlinkat(current, AT_FDCWD, path, 0)
 }
@@ -724,7 +724,7 @@ pub fn sys_getcwd(current: &UserTaskRef, buf: *mut u8, size: usize) -> StarryRes
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_symlink(
     current: &UserTaskRef,
     target: *const c_char,
@@ -917,7 +917,7 @@ pub fn sys_fchownat(
     Ok(0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_chmod(current: &UserTaskRef, path: *const c_char, mode: u32) -> StarryResult<isize> {
     sys_fchmodat(current, AT_FDCWD, path, mode, 0)
 }
@@ -1145,7 +1145,7 @@ pub fn sys_utimensat(
     Ok(0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_rename(
     current: &UserTaskRef,
     old_path: *const c_char,

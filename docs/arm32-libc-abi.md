@@ -19,7 +19,8 @@
 替代方案：继续无 libc 汇编 init 无法推进普通程序；伪造 kuser 页或另写内核
 会扩大维护与安全边界；本次选择正式 musl 和最小架构接入。
 没有新增持久格式；回退可使用旧固件与对应 initramfs，保留旧产物。
-仅单核、D-cache 关闭；没有 SMP、动态加载器或实机性能结论。
+此处是早期检查点。当前仍为单核；v14 已启用 MP11 L1D，并由用户实机确认
+速度明显恢复与普通 Ctrl+C 可用。动态用户环境接入与验证见文末新记录。
 
 ## 系统调用兼容性对照
 
@@ -237,3 +238,33 @@ v12 实机运行 diagnose 时，BusyBox mkdir -p 报 Unimplemented syscall: mkdi
 检查：cargo fmt、git diff --check 通过；原 xtask Old3DS ARMv6K release 构建
 通过（131.92 s）。starry-kernel Clippy 首个 AArch64 项因缺交叉 C 编译器，
 lwprintf-rs build.rs 执行失败，剩余83项未执行，不声称Clippy通过。
+
+
+## v15：文件管理与动态用户环境
+
+v14 用户确认系统运行很快，5034->5423、2027ms、191次定时服务/s，且 sleep30
+可以由Ctrl+C立即中断。该证据不覆盖自动trace采集的停顿根因。
+
+ARM 旧式文件操作入口复用已有原生at包装；truncate内部长度用i64，ARM EABI
+193/194忽略r1 padding，从r2低/r3高组合；原truncate92保持32位有符号off_t。
+ARM native ftruncate93按unsigned long读取，原文件对象的O_LARGEFILE决定2GiB
+限制；memfd仍保留原seal检查。负truncate长度先于用户路径读取返回EINVAL，
+改动影响所有架构的原truncate入口；权限、文件描述符、VFS生命周期仍在原层。
+本批无共享调度器改动。设计见 design/arm32-fileops-dynamic-userland.md。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| link/ARM9 | [v6.6 namei.c](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 复制旧/新路径，在当前FS建立硬链接；不跟随旧路径最终符号链接；成功0/失败errno | sys_link → sys_linkat(AT_FDCWD, flags0) → resolve_at_with_boundary_checked → 当前线程凭据/原FS link_locations_with_boundaries_and_search → VFS | 无法确认 | 旧ARM分派原本ENOSYS；本批接通，权限/跨挂载/错误顺序及实机待测 |
+| unlink/ARM10 | [v6.6 namei.c](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 删除文件或链接名，拒绝目录；成功0，不跟随最终符号链接 | sys_unlink → sys_unlinkat(flags0) → vm_load_path_string → 当前线程凭据/with_fs.remove_file → 成功后原inotify通知 | 无法确认 | 复用原所有者；并发/权限/错误码完整回归未运行 |
+| chmod/ARM15 | [v6.6 open.c](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | 跟随路径，检查owner/CAP_FOWNER后更新mode；成功0/失败errno | sys_chmod → sys_fchmodat(AT_FDCWD, flags0) → resolve_at → 当前凭据与Location.update_metadata | 无法确认 | 编译与后续实机命令分别报告，完整权限组合未确认 |
+| rename/ARM38 | [v6.6 namei.c](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 当前FS路径改名或替换，成功0；错误不伪造提交 | sys_rename → sys_renameat → sys_renameat2(flags0) → 当前凭据/原FS父路径search与rename_locations → VFS | 无法确认 | 原rename锁/挂载/通知路径保留，完整替换及错误路径待测 |
+| rmdir/ARM40 | [v6.6 namei.c](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 删除空目录，非空返回ENOTEMPTY；成功0 | sys_rmdir → sys_unlinkat(AT_REMOVEDIR) → 当前线程凭据/with_fs.remove_dir → 成功后原inotify | 无法确认 | 原目录删除路径，不以rm应用结果冒充完整回归 |
+| symlink/ARM83 | [v6.6 namei.c](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 保存目标文本，在当前FS建立符号链接；成功0 | sys_symlink → sys_symlinkat(AT_FDCWD) → 原用户字符串复制/当前fsuid,fsgid/with_fs.symlink → VFS | 无法确认 | 链接文本/既存目标/坏指针/权限直接回归待测 |
+| truncate64/ARM193 | [v6.6 open.c](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | r2/r3组合有符号64位长度，负值先返回EINVAL；路径截断保持原文件偏移 | ARM dispatch → sys_truncate(i64) → 原用户路径/凭据/Location/OpenOptions写权限 → File.set_len | 无法确认 | 对照EABI偶数寄存器对；大偏移、权限、错误路径运行证据不足 |
+| ftruncate64/ARM194 | [v6.6 open.c](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | r2/r3组合loff_t，负值先EINVAL；fd必须可写，宽入口不套native非LFS限制 | ARM dispatch → sys_ftruncate → truncate_fd(native32=false) → 原Memfd.seals或原打开File权限/大小更新 | 无法确认 | 64位不经usize缩窄；完整seals/坏fd/状态提交实机待测 |
+| truncate/ARM92、x86_64 76、AArch64/RISC-V64/LoongArch64 45 | [v6.6 open.c](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | native signed long转loff_t，负值先于用户路径检查；成功0 | native dispatch符号扩展 → sys_truncate(i64) → 原路径/权限/OpenOptions/File.set_len | 无法确认 | 本批同时修正负长度检查顺序，正式多架构错误优先级回归未执行 |
+| ftruncate/ARM93、x86_64 77、AArch64/RISC-V64/LoongArch64 46 | [v6.6 open.c](https://github.com/torvalds/linux/blob/v6.6/fs/open.c) | native unsigned long转loff_t；ARM无O_LARGEFILE的>2GiB请求EINVAL | ARM sys_arm_ftruncate → truncate_fd(native32=true) / 64位sys_ftruncate → 原File.open_flags、写权限、Memfd.seals与set_len | 无法确认 | ARM参数符号与LFS门禁已接入；边界/并发/其他架构未作系统级回归 |
+
+动态版BusyBox与musl 1.2.5共享libc通过原PT_INTERP加载通道，没有另写加载器。
+默认静态启动链保留。仅增加普通用户程序消费者，不宣称execve/execveat的
+动态ELF完整语义、glibc、pthread或完整发行版已通过。

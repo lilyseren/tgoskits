@@ -261,7 +261,7 @@ pub fn handle_syscall(
             uctx.arg1() as _,
             uctx.arg2() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::link => sys_link(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::linkat => sys_linkat(
             current,
@@ -271,9 +271,9 @@ pub fn handle_syscall(
             uctx.arg3() as _,
             uctx.arg4() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::rmdir => sys_rmdir(current, uctx.arg0() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::unlink => sys_unlink(current, uctx.arg0() as _),
         Sysno::unlinkat => sys_unlinkat(
             current,
@@ -282,7 +282,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
         ),
         Sysno::getcwd => sys_getcwd(current, uctx.arg0() as _, uctx.arg1() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::symlink => sys_symlink(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::symlinkat => sys_symlinkat(
             current,
@@ -290,7 +290,7 @@ pub fn handle_syscall(
             uctx.arg1() as _,
             uctx.arg2() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::rename => sys_rename(current, uctx.arg0() as _, uctx.arg1() as _),
         #[cfg(not(target_arch = "riscv64"))]
         Sysno::renameat => sys_renameat(
@@ -426,7 +426,7 @@ pub fn handle_syscall(
             uctx.arg3() as _,
             uctx.arg4() as _,
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::chmod => sys_chmod(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::fchmod => sys_fchmod(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::fchmodat => sys_fchmodat(
@@ -549,8 +549,24 @@ pub fn handle_syscall(
             uctx.arg3() as _,
             uctx.arg4() as _,
         ),
-        Sysno::truncate => sys_truncate(current, uctx.arg0() as _, uctx.arg1() as _),
-        Sysno::ftruncate => sys_ftruncate(uctx.arg0() as _, uctx.arg1() as _),
+        // Preserve native signed off_t interpretation before the shared i64 path.
+        Sysno::truncate => sys_truncate(current, uctx.arg0() as _, uctx.arg1() as isize as i64),
+        #[cfg(not(target_arch = "arm"))]
+        Sysno::ftruncate => sys_ftruncate(uctx.arg0() as _, uctx.arg1() as i64),
+        #[cfg(target_arch = "arm")]
+        Sysno::ftruncate => sys_arm_ftruncate(uctx.arg0() as _, uctx.arg1() as _),
+        // ARM EABI aligns loff_t to r2/r3; r1 is padding, not the low word.
+        #[cfg(target_arch = "arm")]
+        Sysno::truncate64 => sys_truncate(
+            current,
+            uctx.arg0() as _,
+            ((uctx.arg3() as u64) << 32 | uctx.arg2() as u64) as i64,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::ftruncate64 => sys_ftruncate(
+            uctx.arg0() as _,
+            ((uctx.arg3() as u64) << 32 | uctx.arg2() as u64) as i64,
+        ),
         #[cfg(not(target_arch = "arm"))]
         Sysno::fallocate => sys_fallocate(
             uctx.arg0() as _,

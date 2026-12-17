@@ -248,15 +248,16 @@ pub fn sys_arm_llseek(
 pub fn sys_truncate(
     current: &UserTaskRef,
     path: *const c_char,
-    length: __kernel_off_t,
+    length: i64,
 ) -> StarryResult<isize> {
+    // Linux rejects negative lengths before copying or resolving the pathname.
+    if length < 0 {
+        return Err(StarryError::InvalidInput);
+    }
     let path = vm_load_path_string(current, path)?;
     debug!("sys_truncate <= {path:?} {length}");
     if path.is_empty() {
         return Err(StarryError::from(Errno::ENOENT));
-    }
-    if length < 0 {
-        return Err(StarryError::InvalidInput);
     }
     let location = ax_fs_ng::vfs::current_fs_context().lock().resolve(&path)?;
     if location.node_type() == axfs_ng_vfs::NodeType::Directory {
@@ -297,12 +298,33 @@ pub fn sys_truncate(
     Ok(0)
 }
 
-pub fn sys_ftruncate(fd: c_int, length: __kernel_off_t) -> StarryResult<isize> {
+pub fn sys_ftruncate(fd: c_int, length: i64) -> StarryResult<isize> {
+    truncate_fd(fd, length, false)
+}
+
+/// ARM's native ftruncate uses unsigned long and retains the non-LFS limit.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_ftruncate(fd: c_int, length: u32) -> StarryResult<isize> {
+    truncate_fd(fd, i64::from(length), true)
+}
+
+fn check_truncate_lfs(file: &File, length: i64, native32: bool) -> StarryResult<()> {
+    if native32
+        && length > i64::from(i32::MAX)
+        && file.open_flags() & linux_raw_sys::general::O_LARGEFILE == 0
+    {
+        return Err(StarryError::InvalidInput);
+    }
+    Ok(())
+}
+
+fn truncate_fd(fd: c_int, length: i64, native32: bool) -> StarryResult<isize> {
     debug!("sys_ftruncate <= {fd} {length}");
     if length < 0 {
         return Err(StarryError::InvalidInput);
     }
     if let Ok(memfd) = Memfd::from_fd(fd) {
+        check_truncate_lfs(memfd.inner(), length, native32)?;
         memfd.set_len_sealed(length as u64)?;
         return Ok(0);
     }
@@ -322,6 +344,7 @@ pub fn sys_ftruncate(fd: c_int, length: __kernel_off_t) -> StarryResult<isize> {
     if !f.inner().flags().contains(FileFlags::WRITE) {
         return Err(StarryError::from(Errno::EINVAL));
     }
+    check_truncate_lfs(&f, length, native32)?;
     if (length as u64) > u32::MAX as u64 * 4096 {
         return Err(StarryError::from(Errno::EFBIG));
     }
