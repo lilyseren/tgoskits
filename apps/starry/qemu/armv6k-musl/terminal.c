@@ -259,8 +259,25 @@ static int timer_services(unsigned long long *count) {
     if(!valid){fputs("Cannot parse timer service count\n",stderr);return -1;}
     return 0;
 }
+struct task_sample { int valid; char state; unsigned long long user,system; };
+static struct task_sample sample_task(pid_t pid) {
+    struct task_sample out={0};char path[64],line[512];
+    snprintf(path,sizeof(path),"/proc/%ld/stat",(long)pid);
+    FILE *f=fopen(path,"r");if(!f)return out;
+    char *read=fgets(line,sizeof(line),f);fclose(f);if(!read)return out;
+    char *end=strrchr(line,')');if(!end)return out;
+    char *saved=NULL,*token=strtok_r(end+1," \t\n",&saved);
+    for(int field=3;token && field<=15;field++,token=strtok_r(NULL," \t\n",&saved)) {
+        if(field==3)out.state=token[0];
+        if(field==14)out.user=strtoull(token,NULL,10);
+        if(field==15){out.system=strtoull(token,NULL,10);out.valid=1;}
+    }
+    return out;
+}
 static int irq_rate(void) {
     unsigned long long before,after;
+    pid_t ids[3]={1,getppid(),getpid()};struct task_sample tasks[3];
+    for(int i=0;i<3;i++)tasks[i]=sample_task(ids[i]);
     struct timespec start,end,remaining={.tv_sec=2};
     if(clock_gettime(CLOCK_MONOTONIC,&start)<0 || timer_services(&before)<0)return 1;
     while(nanosleep(&remaining,&remaining)<0)
@@ -271,6 +288,14 @@ static int irq_rate(void) {
     printf("Timer service count: %llu -> %llu\n",before,after);
     printf("Measured interval: %lld ms, rate: %llu /s\n",ns/1000000,
            (after-before)*1000000000ULL/(unsigned long long)ns);
+    for(int i=0;i<3;i++) {
+        struct task_sample next=sample_task(ids[i]);
+        if(tasks[i].valid && next.valid && next.user>=tasks[i].user && next.system>=tasks[i].system)
+            printf("PID %ld state %c->%c charged user %llu ms system %llu ms\n",
+                (long)ids[i],tasks[i].state,next.state,
+                (next.user-tasks[i].user)*10,(next.system-tasks[i].system)*10);
+        else printf("PID %ld accounting unavailable\n",(long)ids[i]);
+    }
     return 0;
 }
 int main(int argc,char **argv) {

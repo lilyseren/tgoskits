@@ -216,3 +216,30 @@ ARM mkdir 缺失使 diagnose 在采集前退出，该入口已复用原共享包
 用户程序ARM -Wall -Wextra -Werror编译、脚本语法、差异检查通过；
 原 xtask release 内核构建通过，未编译或运行QEMU，尚无v13实机结论。
 FIRM 13667840字节，SHA-256 116785867741a9549a2447a15776a3da74c29e003cdf924a935238383bced50f。
+
+
+## v14：MP11 数据缓存与无追踪诊断
+
+v13 实机结果：72016->73465，实际5522ms，262次/s；不是近万次/s的证据。
+ACTIVITY OUTPUT 后五分钟不退出，Ctrl+C 可回显但不终止。不能把这次追踪
+当作正常工作负载，也不能只凭回显断言信号投递成功或整个内核死锁。
+
+本次补上原 ARM32 后端此前关闭的 MP11 L1D，保留原 Starry 调度和 VM 算法，
+页表发布与 DMA 维护位于原 CPU/平台接口。未知 CPU 不开启 D-cache，显存和
+MMIO 仍不可缓存。设计、安全约束及回退见 design/armv6k-data-cache.md。
+尚未证明数据缓存是全部卡顿的根因，不能用编译成功宣称速度达标。
+
+`diagnose` 现在直接 exec `/init --irq-rate`，不创建目录、不打开追踪、没有新
+后台任务。它在定时服务采样前后读取 PID1、父进程和自身的原 /proc/PID/stat，
+显示状态及 USER_HZ=100 的 user/system 计账增量。状态只是两个瞬间的样本；
+计账快照包含采样文件读取开销，时间窗与 IRQ 时间窗不完全相同，不是 CPU
+百分比，也不能据此还原内核线程占用。参数模式拒绝追踪请求，不清空或修改
+tracefs。默认启动不采样。v13 固件保留作回退，但不要再执行其旧 diagnose。
+
+
+v14 原 xtask Old3DS release 构建通过（234.08s），CPU/Someboot 定向 Clippy
+59/59 通过，格式、差异、脚本语法与 ARM C 编译通过。initramfs 核对新脚本和
+计账字符串；ELF 核对启用缓存的机器指令，均不替代实机。没有 QEMU 验证。
+FIRM 13669888字节，SHA-256
+3f0e46a8312d90b3468e3878e3bf7c764a6a6c1dd85568fd7f5d9a55130420de。
+性能仍待实机；不要宣称已达到 3DSLinux 速度，或 Ctrl+C/追踪问题已修复。
