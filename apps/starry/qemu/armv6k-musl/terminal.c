@@ -26,6 +26,7 @@ static int nkeys,page,shift,ctrl,alt,fb=-1,master=-1,stride=960,fb_height=240,na
 static unsigned char *pixels,tx[4096];
 static size_t tx_count;
 static int selected=-1,redraw=1,pixels_mapped;
+static int drawn_page=-1,drawn_selected=-1,drawn_ctrl,drawn_shift,drawn_alt;
 static int32_t raw_x,raw_y;
 static int touch_down,previous_down;
 static int calibrated,cal_step,cal_x1,cal_y1,cal_x2,cal_y2;
@@ -130,13 +131,37 @@ static void outline(const struct key *k,int margin) {
     for(int x=left;x<=right;x++){pixel(x,top);pixel(x,bottom);}
     for(int y=top;y<=bottom;y++){pixel(left,y);pixel(right,y);}
 }
+static void clear_rect(int x,int y,int w,int h) {
+    if(x<0 || y<0 || w<0 || h<0 || x+w>320 || y+h>240)return;
+    if(native_rotation) {
+        for(int column=x;column<x+w;column++)
+            memset(pixels+column*stride+(240-y-h)*3,0,(size_t)h*3);
+    } else {
+        for(int row=y;row<y+h;row++)memset(pixels+row*stride+x*3,0,(size_t)w*3);
+    }
+}
+static int key_active(int index,int selection,int control,int shifted,int alternate) {
+    const struct key *k=&keys[index];
+    return index==selection || (k->action==CTRL && control) ||
+        (k->action==SHIFT && shifted) || (k->action==ALT && alternate);
+}
+static void draw_key(int index) {
+    const struct key *k=&keys[index];clear_rect(k->x,k->y,k->w,k->h);outline(k,1);
+    if(key_active(index,selected,ctrl,shift,alt))outline(k,3);
+    label(k->x+(k->w-(int)strlen(k->label)*8)/2,k->y+(k->h-16)/2,k->label);
+}
 static void draw(void) {
-    layout();memset(pixels,0,(size_t)stride*fb_height);
-    char title[64];
-    snprintf(title,sizeof(title),"%s  %s%s%s",page==0?"ABC":page==1?"SYMBOLS":page==2?"FN 1/3":page==3?"FN 2/3":page==4?"FN 3/3: BUTTONS":"TOUCH CALIBRATION",
-        ctrl?"CTRL ":"",shift?"SHIFT ":"",alt?"ALT":"");
-    label(4,2,title);
-    if(page==4) {
+    int full=drawn_page!=page || page==5 || !pixels_mapped;
+    int modifiers=drawn_ctrl!=ctrl || drawn_shift!=shift || drawn_alt!=alt;
+    if(full) {layout();memset(pixels,0,(size_t)stride*fb_height);}
+    if(full || modifiers) {
+        clear_rect(0,0,320,20);
+        char title[64];
+        snprintf(title,sizeof(title),"%s  %s%s%s",page==0?"ABC":page==1?"SYMBOLS":page==2?"FN 1/3":page==3?"FN 2/3":page==4?"FN 3/3: BUTTONS":"TOUCH CALIBRATION",
+            ctrl?"CTRL ":"",shift?"SHIFT ":"",alt?"ALT":"");
+        label(4,2,title);
+    }
+    if(full && page==4) {
         const char *help[]={"A / Start : Enter","B : Backspace","X : Tab    Y : Escape","D-pad : Arrow keys","L : Ctrl (next key)","R : Shift (next key)","Select : Keyboard pages","X here: touch calibration"};
         for(int i=0;i<8;i++)label(8,22+i*20,help[i]);
     }
@@ -146,11 +171,9 @@ static void draw(void) {
         int x=cal_step?296:24,y=cal_step?200:40;
         for(int offset=-12;offset<=12;offset++){pixel(x+offset,y);pixel(x,y+offset);}
     }
-    for(int i=0;i<nkeys;i++) {
-        const struct key *k=&keys[i];outline(k,1);
-        if(i==selected || (k->action==CTRL && ctrl) || (k->action==SHIFT && shift) || (k->action==ALT && alt))outline(k,3);
-        label(k->x+(k->w-(int)strlen(k->label)*8)/2,k->y+(k->h-16)/2,k->label);
-    }
+    for(int i=0;i<nkeys;i++)
+        if(full || key_active(i,selected,ctrl,shift,alt)!=
+                   key_active(i,drawn_selected,drawn_ctrl,drawn_shift,drawn_alt))draw_key(i);
     if(fb>=0 && !pixels_mapped) {
         size_t total=(size_t)stride*fb_height,offset=0;
         while(offset<total) {
@@ -159,7 +182,8 @@ static void draw(void) {
             if(count<=0){perror("write fb1");break;}offset+=count;
         }
     }
-    redraw=0;
+    drawn_page=page;drawn_selected=selected;
+    drawn_ctrl=ctrl;drawn_shift=shift;drawn_alt=alt;redraw=0;
 }
 static void press(int index) {
     if(index<0 || index>=nkeys)return;

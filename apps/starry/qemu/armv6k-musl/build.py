@@ -69,6 +69,7 @@ if a.interactive:
     for name in applets:
         if name not in ['busybox', 'sh', 'bash', 'nano', 'neofetch']:
             entry('bin/'+name, 0o120777, b'busybox')
+    file('bin/diagnose', (src/'diagnose.sh').read_bytes())
     file('bin/nano', a.nano.read_bytes())
     file('bin/neofetch', a.neofetch.read_bytes())
     file('usr/share/licenses/neofetch.txt', a.neofetch.with_name('neofetch-LICENSE.md').read_bytes(), 0o100644)
