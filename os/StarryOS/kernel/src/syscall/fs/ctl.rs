@@ -259,7 +259,7 @@ pub fn sys_fchdir(dirfd: i32) -> StarryResult<isize> {
     Ok(0)
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_mkdir(current: &UserTaskRef, path: *const c_char, mode: u32) -> StarryResult<isize> {
     sys_mkdirat(current, AT_FDCWD, path, mode)
 }

@@ -233,7 +233,7 @@ pub fn handle_syscall(
         Sysno::chdir => sys_chdir(current, uctx.arg0() as _),
         Sysno::fchdir => sys_fchdir(uctx.arg0() as _),
         Sysno::chroot => sys_chroot(current, uctx.arg0() as _),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::mkdir => sys_mkdir(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::mkdirat => sys_mkdirat(
             current,

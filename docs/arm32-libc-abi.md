@@ -220,3 +220,20 @@ _newselect得到ENOSYS。该同一工作负载是入口缺失的直接证据。
 
 以上是新增ARM32消费者的设备路径范围；其他架构对应入口的DMA Backing仅通过
 同义的copy_to_cpu/copy_from_cpu转发，未改变其设备资源或引入3DS分支。
+
+
+## ARM legacy mkdir 入口（2026-12-17）
+
+v12 实机运行 diagnose 时，BusyBox mkdir -p 报 Unimplemented syscall: mkdir；
+目录尚未创建，追踪也未开始。根因是 mkdir 分派和已有 sys_mkdir 薄包装的 cfg
+只允许 x86_64。现将 ARM 纳入同一分支；参数仍为用户路径指针和32位 mode，
+原 sys_mkdirat(AT_FDCWD, path, mode) 独占用户路径复制、umask、凭据、VFS
+创建、错误映射与 inotify。没有新写目录实现或伪造成功。其他旧入口未随意扩展。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| mkdir/ARM EABI 39 | [Linux v6.6 ARM 表](https://github.com/torvalds/linux/blob/v6.6/arch/arm/tools/syscall.tbl)；[mkdir/do_mkdirat](https://github.com/torvalds/linux/blob/v6.6/fs/namei.c) | 相对进程当前目录建目录，应用 mode/umask、路径及权限规则，成功0，失败返回具体 errno | handle_syscall -> sys_mkdir -> 原 sys_mkdirat(AT_FDCWD) -> vm_load_path_string / 线程凭据与 umask / with_fs.create_dir -> VFS 与进程文件系统上下文 | 无法确认 | v12 同一 diagnose 命令实机确定失败为 ENOSYS；修复 ARM release 构建通过；按用户要求不运行 QEMU，修复后同场景及权限/错误码尚待实机 |
+
+检查：cargo fmt、git diff --check 通过；原 xtask Old3DS ARMv6K release 构建
+通过（131.92 s）。starry-kernel Clippy 首个 AArch64 项因缺交叉 C 编译器，
+lwprintf-rs build.rs 执行失败，剩余83项未执行，不声称Clippy通过。
