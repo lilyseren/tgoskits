@@ -99,6 +99,15 @@ impl CpuDmaBuffer {
         self.backing.copy_from_slice_cpu(src);
     }
 
+    /// Completes CPU-only I/O without transferring this backing to hardware.
+    ///
+    /// FIFO/PIO drivers retain CPU ownership throughout the transfer. In
+    /// particular, CPU-written receive data must not be invalidated as though
+    /// a noncoherent device had written it through DMA.
+    pub fn complete_cpu_io(self) -> CompletedDma {
+        CompletedDma { buffer: self }
+    }
+
     pub fn prepare_for_device(self) -> PreparedDma {
         self.backing.prepare_for_device(0..self.backing.bytes_len());
         PreparedDma { buffer: self }
