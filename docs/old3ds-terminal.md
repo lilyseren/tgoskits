@@ -136,3 +136,23 @@ https://github.com/linux-3ds/linux/blob/master/drivers/platform/nintendo3ds/tsc/
 
 触摸修正的原 xtask Old3DS ARMv6K release 构建通过；按照用户要求不运行
 不能验证 CODEC 的 QEMU，触摸恢复留待实机确认。
+
+同时在通用 ARM 后端按 MIDR 识别 MP11 的物理标签 I-cache，将 TLB 失效与
+I-cache 失效分开。保留全 TLB 和 BTAC 失效；未知核继续保守清 I-cache。
+原内核新建可执行映射和修改代码的独立指令缓存同步不变，没有改写调度器、
+VM 或 PTY。它减少反复冷启动指令缓存的成本，实际卡顿是否解决仍需实机，
+不能仅凭 QEMU 推断提速比例。D-cache 没有启用。
+
+
+缓存依据：
+https://support.arm.com/documentation/ddi0360/f/introduction/mp11-cpu-overview/memory-system
+https://support.arm.com/documentation/ddi0360/f/memory-management-unit/memory-access-sequence
+
+本次 cargo fmt、git diff --check 通过；ax-cpu 定向 Clippy 43/43 通过，包含
+ARMv6K bootstrap/context/uspace。ax-driver 前45项通过，第46项依旧因离线缺
+bit-struct 0.3.2 中止，余16项未执行，不能报告为全部通过。
+用户要求优先实机，未编译或启动 QEMU，也没有新的模拟器性能或运行结论。
+
+最终含缓存修正的原 xtask Old3DS release 构建通过（228.86 s）；v11 FIRM
+13662720 字节，SHA-256 1df0efa1ad4a7b0445e2444dda459662cea667633c2c02eefb3d6e332f1e7fc3。
+触摸与提示符延迟效果待用户实机确认，不标记为实机通过。

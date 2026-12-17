@@ -92,13 +92,34 @@ pub unsafe fn write_user_page_table(root: PhysAddr) {
         write_kernel_page_table(root);
     }
 }
-/// Invalidates local translations, instructions and branch prediction; no remote CPU is covered.
-/// The bootstrap backend deliberately performs a complete untagged invalidation.
+/// Returns whether this CPU has the MP11 physically tagged instruction cache.
+/// Unknown ARMv6K implementations retain the conservative invalidation path.
+fn mp11_physically_tagged_icache() -> bool {
+    let midr: u32;
+    // SAFETY: privileged MIDR reads neither modify CPU state nor access memory.
+    unsafe {
+        asm!("mrc p15, 0, {value}, c0, c0, 0", value = out(reg) midr, options(nomem, nostack));
+    }
+    // ARM implementer 0x41, ARM11 MPCore part 0xb02; allow every revision/variant.
+    midr & 0xff00_fff0 == 0x4100_b020
+}
+
+/// Invalidates local untagged translations and branch prediction.
+/// MP11's physically tagged I-cache survives translation changes; text owners
+/// must still publish modified instructions with flush_icache_all(). Other
+/// CPU implementations keep the bootstrap full instruction invalidation.
+/// No remote CPU is covered.
 pub fn flush_tlb(_vaddr: Option<VirtAddr>) {
     data_sync_system();
     // SAFETY: these operations invalidate only local CPU translation state.
     unsafe {
-        asm!("mcr p15, 0, {zero}, c8, c7, 0", "mcr p15, 0, {zero}, c7, c5, 0", "mcr p15, 0, {zero}, c7, c5, 6", zero = in(reg) 0u32, options(nostack));
+        asm!("mcr p15, 0, {zero}, c8, c7, 0", zero = in(reg) 0u32, options(nostack));
+        if !mp11_physically_tagged_icache() {
+            asm!("mcr p15, 0, {zero}, c7, c5, 0", zero = in(reg) 0u32, options(nostack));
+        }
+        // The branch target cache contains virtual targets and must not survive
+        // an address-space change, even when instruction cache tags are physical.
+        asm!("mcr p15, 0, {zero}, c7, c5, 6", zero = in(reg) 0u32, options(nostack));
     }
     data_sync_system();
     instruction_sync();

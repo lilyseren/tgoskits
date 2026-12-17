@@ -380,3 +380,15 @@ fb0原生240x400、fb1原生240x320、stride720、rotate=1；渲染器/应用在
 用户通过原mmap2映射显存，不增加VM或syscall旁路；原生scanout不启动fb-refresh线程。
 默认恢复原devfs后的自动文字控制台接管。D-cache仍关闭，实机吞吐量待用户验证。
 设计、资源和安全证明见docs/design/old3ds-native-scanout.md。
+
+
+### ARM11 MPCore 指令缓存与 TLB 分离（2026-12-17）
+
+MP11 (MIDR implementer 0x41, part 0xb02) 的 L1I 为 VIPT、物理标签，TLB
+失效不再附带全 I-cache 失效；保留 TLB 全失效、BTAC 失效、DSB/ISB。
+未知 ARMv6K 核仍走保守 I-cache 全失效，不能把 MP11 的性质推给全部 ARM11。
+文本发布仍需独立 clean_dcache_range_to_pou + flush_icache_all；Starry 的
+prepare_executable_mapping、sync_modified_text 继续执行此原有协议，不能
+为了性能删除它们。D-cache 仍关闭，不因本改动开放缓存 DMA。
+依据 ARM DDI0360F MP11 memory-system / memory-access-sequence。
+QEMU 不模拟实际缓存延迟，运行通过只证明功能接入，速度要由实机确认。
