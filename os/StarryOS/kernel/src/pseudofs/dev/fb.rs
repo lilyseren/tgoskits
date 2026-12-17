@@ -82,7 +82,7 @@ struct FixScreenInfo {
     pub _padding2: u16,    // Explicit tail bytes in the 64-bit ABI
 }
 
-async fn refresh_task(index: usize) {
+async fn refresh_task(index: usize, _mapping: Arc<MappableBacking>) {
     let delay = core::time::Duration::from_secs_f32(1. / 60.);
     loop {
         if ax_display::framebuffer_flush_at(index).is_err() {
@@ -100,9 +100,12 @@ impl FrameBuffer {
     pub fn new(index: usize) -> Self {
         let mapping = ax_display::framebuffer_mapping_at(index)
             .expect("display backing must exist when /dev/fb0 is registered");
-        crate::task::kernel_thread_builder("fb-refresh".into())
-            .spawn(move || crate::task::future::block_on(refresh_task(index)))
-            .expect("failed to spawn kernel thread");
+        if !mapping.is_direct_scanout() {
+            let refresh = mapping.clone();
+            crate::task::kernel_thread_builder("fb-refresh".into())
+                .spawn(move || crate::task::future::block_on(refresh_task(index, refresh)))
+                .expect("failed to spawn kernel thread");
+        }
         Self { index, mapping }
     }
 }
@@ -171,7 +174,7 @@ impl DeviceDriver for FrameBuffer {
                             vsync_len: 4,
                             sync: 0,
                             vmode: 0,
-                            rotate: 0,
+                            rotate: u32::from(info.rotation / 90),
                             colorspace: 0,
                             reserved: [0; 4],
                         },

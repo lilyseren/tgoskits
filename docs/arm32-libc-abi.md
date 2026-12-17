@@ -201,3 +201,22 @@ _newselect得到ENOSYS。该同一工作负载是入口缺失的直接证据。
 | 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
 | --- | --- | --- | --- | --- | --- |
 | _newselect/ARM 142 | [Linux v6.6](https://github.com/torvalds/linux/blob/v6.6/fs/select.c) | 五个直接参数、32位fd_set/timeval；等待和EINTR语义 | ARM dispatch → 原sys_select → do_select → 原fd表/等待状态 | 无法确认 | 同一Nano保存流程修复前有ENOSYS；修复后重跑待追加，完整超时回写未确认 |
+
+## 原生scanout设备访问范围（v9）
+
+系统调用入口、权限与原共享VM/VFS算法不变；变化发生在原设备Backing和图像布局。
+其他GPU默认不提供CpuMapping，仍使用原DMA分配和刷新路径。
+本批原生布局对齐Linux-3DS的240像素原生行、720字节stride，rotate=1。
+完整内核Clippy仍被缺少AArch64 musl工具链阻塞，不能据组件检查宣称全内核通过。
+
+| 系统调用/编号 | Linux 基准与稳定链接 | Linux 可观察语义 | StarryOS 入口与调用链 | 实现结论 | 测试与证据 |
+| --- | --- | --- | --- | --- | --- |
+| read(fbdev)/ARM 3 | [Linux v6.6 fbmem.c](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 从对应扫描存储读取字节，允许短读/边界错误 | 原sys_read/VFS → FrameBuffer → MappableBacking → NativeBacking受检volatile读取 | 无法确认 | 原路径保留；本批没有完整read边界回归 |
+| write(fbdev)/ARM 4 | [Linux v6.6 fbmem.c](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 写入对应扫描存储，不依赖周期复制 | 原sys_write/VFS → FrameBuffer → NativeBacking按对齐字写入 | 无法确认 | 旁路未增加；原生用户键盘优先使用mmap |
+| pread64(fbdev)/ARM 180 | [Linux v6.6 read_write.c](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 显式64位偏移读取；不改变文件偏移 | 原ARM EABI参数拼接 → sys_pread64 → VFS/NativeBacking | 无法确认 | 入口未改；新Backing完整偏移边界未运行 |
+| pwrite64(fbdev)/ARM 181 | [Linux v6.6 read_write.c](https://github.com/torvalds/linux/blob/v6.6/fs/read_write.c) | 显式64位偏移写入；不改变文件偏移 | 原ARM EABI参数拼接 → sys_pwrite64 → VFS/NativeBacking | 无法确认 | 原生C保留标准写入回退；完整错误语义未回归 |
+| ioctl(fbdev)/ARM 54 | [Linux v6.6 fbmem.c](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 查询本节点原生尺寸、stride、像素和旋转 | 原sys_ioctl → FrameBuffer(index) → 原ax-display元数据 | 无法确认 | 用户键盘读到240x320、720、rotate1后实际绘制；完整ioctl集未实现 |
+| mmap2(fbdev)/ARM 192 | [Linux v6.6 fbmem.c](https://github.com/torvalds/linux/blob/v6.6/drivers/video/fbdev/core/fbmem.c) | 按设备权限映射保留显存，保留资源生命周期 | 原sys_mmap2 → SharedMapping::linear(UNCACHED) → 原线性映射/VM → Arc保留NativeBacking | 无法确认 | QEMU实际下屏像素由用户映射写入并读回；实机、fork/unmap/mprotect完整回归未完成 |
+
+以上是新增ARM32消费者的设备路径范围；其他架构对应入口的DMA Backing仅通过
+同义的copy_to_cpu/copy_from_cpu转发，未改变其设备资源或引入3DS分支。

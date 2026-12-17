@@ -15,6 +15,45 @@ use core::{num::NonZeroU64, ops::Range};
 pub use dma_api::{DmaAddr, DmaDomainId, DmaSegment};
 pub use rdif_base::DriverGeneric;
 
+/// Stable CPU mapping of a device-owned scanout allocation.
+#[derive(Clone, Copy, Debug)]
+pub struct CpuMapping {
+    physical: u64,
+    address: usize,
+    length: usize,
+    rotation: u16,
+}
+impl CpuMapping {
+    /// Describes a retained CPU-visible device allocation.
+    ///
+    /// # Safety
+    /// The backing returning this descriptor retains the entire mapping,
+    /// physical pages and consistent attributes for its lifetime. Both addresses
+    /// and length are page aligned; padding belongs to this device. Addresses
+    /// refer to the same storage; CPU writes are immediately visible to scanout\n    /// without presentation copies or a recommit. Rotation is 0 or 90. The device may read
+    /// scanout concurrently but must never write storage.
+    pub unsafe fn new(physical: u64, address: usize, length: usize, rotation: u16) -> Self {
+        Self {
+            physical,
+            address,
+            length,
+            rotation,
+        }
+    }
+    pub fn physical(self) -> u64 {
+        self.physical
+    }
+    pub fn address(self) -> usize {
+        self.address
+    }
+    pub fn length(self) -> usize {
+        self.length
+    }
+    pub fn rotation(self) -> u16 {
+        self.rotation
+    }
+}
+
 /// A device-visible allocation whose lifetime is shared with the caller.
 ///
 /// # Safety
@@ -40,6 +79,16 @@ pub unsafe trait Backing: Send + Sync {
     /// Copies CPU-visible bytes without creating references into shared/mmap
     /// storage. Concurrent writers may produce a torn snapshot, as on fbdev.
     fn copy_to_cpu(&self, _offset: usize, _output: &mut [u8]) -> Result<usize, GpuError> {
+        Err(GpuError::Unsupported)
+    }
+
+    /// Native CPU mapping. Implementors uphold CpuMapping::new's full contract.
+    fn cpu_mapping(&self) -> Option<CpuMapping> {
+        None
+    }
+
+    /// Copies into CPU-visible storage without references to mmap aliases.
+    fn copy_from_cpu(&self, _offset: usize, _input: &[u8]) -> Result<usize, GpuError> {
         Err(GpuError::Unsupported)
     }
 

@@ -74,14 +74,63 @@ struct GpuRuntime {
 /// domain. `physical` names CPU physical pages; the RDIF backing's segments
 /// may instead contain translated device addresses.
 pub struct MappableBacking {
-    backing: Arc<DmaFramebuffer>,
+    backing: Arc<dyn Backing>,
+    cpu_address: usize,
+    rotation: u16,
+    direct_scanout: bool,
     physical: ax_memory_addr::PhysAddrRange,
 }
 
 impl MappableBacking {
     fn new(backing: Arc<DmaFramebuffer>) -> Self {
         let physical = backing.physical_range();
-        Self { backing, physical }
+        let cpu_address = ax_hal::mem::phys_to_virt(physical.start).as_usize();
+        Self {
+            backing,
+            physical,
+            cpu_address,
+            rotation: 0,
+            direct_scanout: false,
+        }
+    }
+
+    fn from_retained(
+        backing: Arc<dyn Backing>,
+        mapping: rdif_gpu::CpuMapping,
+    ) -> Result<Self, DisplayError> {
+        let start = usize::try_from(mapping.physical()).map_err(|_| DisplayError::InvalidState)?;
+        let length = mapping.length();
+        if start & 4095 != 0
+            || mapping.address() & 4095 != 0
+            || length == 0
+            || length & 4095 != 0
+            || length > backing.len()
+            || start.checked_add(length).is_none()
+            || mapping.address().checked_add(length).is_none()
+            || !matches!(mapping.rotation(), 0 | 90)
+        {
+            return Err(DisplayError::InvalidState);
+        }
+        Ok(Self {
+            backing,
+            physical: ax_memory_addr::PhysAddrRange::from_start_size(start.into(), length),
+            cpu_address: mapping.address(),
+            rotation: mapping.rotation(),
+            direct_scanout: true,
+        })
+    }
+    /// Stable CPU alias retained by this allocation. Raw users exclude other
+    /// writers or use volatile accesses without constructing Rust references.
+    pub fn cpu_address(&self) -> usize {
+        self.cpu_address
+    }
+    /// Clockwise display rotation from native memory (0 or 90).
+    pub fn rotation(&self) -> u16 {
+        self.rotation
+    }
+    /// CPU writes reach the active scanout directly, without a refresh task.
+    pub fn is_direct_scanout(&self) -> bool {
+        self.direct_scanout
     }
 
     /// Share the DMA allocation with a device resource. A caller that
@@ -98,13 +147,13 @@ impl MappableBacking {
     /// Copies bytes from a CPU-mappable backing under the GPU control lock.
     /// A prior device write must have reached its completion token first.
     pub fn read_at(&self, output: &mut [u8], offset: usize) -> Result<usize, GpuError> {
-        with_gpu(|_| self.backing.read_at(output, offset))
+        with_gpu(|_| self.backing.copy_to_cpu(offset, output))?
     }
 
     /// Copies bytes to a CPU-mappable backing under the GPU control lock.
     /// It may race with userspace's own mmap writes, as framebuffer writes do.
     pub fn write_at(&self, input: &[u8], offset: usize) -> Result<usize, GpuError> {
-        with_gpu(|_| self.backing.write_at(input, offset))?
+        with_gpu(|_| self.backing.copy_from_cpu(offset, input))?
     }
 }
 
@@ -172,6 +221,27 @@ fn create_default_scanout(
     let output = device.output(output)?;
     if !output.connected {
         return Ok(None);
+    }
+    // Adopt an existing native framebuffer through the same GPU runtime owner.
+    // Other drivers keep the normal DMA-backed allocation path below.
+    if let Ok(Some(state)) = device.current_state(output.id)
+        && let Some(framebuffer) = &state.framebuffer
+        && let ScanoutBuffer::Backing(backing) = &framebuffer.buffer
+        && let Some(cpu_mapping) = backing.cpu_mapping()
+    {
+        if framebuffer.offset != 0
+            || framebuffer
+                .required_len()
+                .is_none_or(|size| size > cpu_mapping.length())
+        {
+            return Err(DisplayError::InvalidState);
+        }
+        device.check(&state)?;
+        let mapping = Arc::new(MappableBacking::from_retained(
+            backing.clone(),
+            cpu_mapping,
+        )?);
+        return Ok(Some((state, mapping)));
     }
     let Some(mode) = output
         .preferred_mode

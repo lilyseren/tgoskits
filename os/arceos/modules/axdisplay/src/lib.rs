@@ -23,6 +23,8 @@ pub struct DisplayInfo {
     pub stride: usize,
     pub format: PixelFormat,
     pub fb_size: usize,
+    /// Software rotation required by a native portrait scanout (0 or 90).
+    pub rotation: u16,
 }
 
 impl DisplayInfo {
@@ -58,7 +60,7 @@ pub fn framebuffer_info_at(index: usize) -> DisplayResult<DisplayInfo> {
     let fb_size = (framebuffer.stride as usize)
         .checked_mul(framebuffer.height as usize)
         .ok_or(DisplayError::InvalidState)?;
-    if fb_size > mapping.backing().len() {
+    if fb_size > mapping.backing().len() || fb_size > mapping.physical().size() {
         return Err(DisplayError::InvalidState);
     }
     Ok(DisplayInfo {
@@ -67,6 +69,7 @@ pub fn framebuffer_info_at(index: usize) -> DisplayResult<DisplayInfo> {
         stride: framebuffer.stride as usize,
         format: framebuffer.format,
         fb_size,
+        rotation: mapping.rotation(),
     })
 }
 

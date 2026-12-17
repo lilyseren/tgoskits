@@ -63,6 +63,9 @@ impl DmaFramebuffer {
 // borrows. VirtIO GPU 2D transfers only read guest memory on explicit device
 // commands, which the ax-gpu owner serializes against framebuffer callbacks.
 unsafe impl Backing for DmaFramebuffer {
+    fn copy_from_cpu(&self, offset: usize, input: &[u8]) -> Result<usize, GpuError> {
+        self.write_at(input, offset)
+    }
     fn copy_to_cpu(&self, offset: usize, output: &mut [u8]) -> Result<usize, GpuError> {
         Ok(self.read_at(output, offset))
     }

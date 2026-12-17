@@ -16,14 +16,80 @@ struct FramebufferSurface {
 }
 impl Surface for FramebufferSurface {
     fn width(&self) -> usize {
-        self.info.width as usize
+        if self.info.rotation == 90 {
+            self.info.height as usize
+        } else {
+            self.info.width as usize
+        }
     }
     fn height(&self) -> usize {
-        self.info.height as usize
+        if self.info.rotation == 90 {
+            self.info.width as usize
+        } else {
+            self.info.height as usize
+        }
+    }
+    fn fill(&mut self, gray: u8) {
+        if matches!(self.info.format, PixelFormat::Rgb888 | PixelFormat::Bgr888) {
+            let word = u32::from_ne_bytes([gray; 4]);
+            let aligned = self.info.fb_size & !3;
+            for offset in (0..aligned).step_by(4) {
+                // SAFETY: the page-aligned retained mapping covers the complete framebuffer.
+                // Raw stores do not create references conflicting with fbdev mmap.
+                unsafe { core::ptr::write_volatile((self.address + offset) as *mut u32, word) };
+            }
+            for offset in aligned..self.info.fb_size {
+                // SAFETY: checked tail bytes remain inside the same mapping.
+                unsafe { core::ptr::write_volatile((self.address + offset) as *mut u8, gray) };
+            }
+        } else {
+            for y in 0..self.height() {
+                for x in 0..self.width() {
+                    self.pixel(x, y, gray);
+                }
+            }
+        }
+    }
+    fn column(&mut self, x: usize, y: usize, gray: &[u8]) {
+        if self.info.rotation == 90
+            && matches!(self.info.format, PixelFormat::Rgb888 | PixelFormat::Bgr888)
+            && gray.len() == 8
+        {
+            let target = x * self.info.stride + (self.info.width as usize - y - 8) * 3;
+            let packed = core::array::from_fn::<_, 24, _>(|index| gray[7 - index / 3]);
+            debug_assert!(target + packed.len() <= self.info.fb_size);
+            if (self.address + target) & 3 == 0 {
+                for (index, bytes) in packed.chunks_exact(4).enumerate() {
+                    let word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                    // SAFETY: checked native glyph column is contiguous, aligned, retained VRAM.
+                    unsafe {
+                        core::ptr::write_volatile(
+                            (self.address + target + index * 4) as *mut u32,
+                            word,
+                        )
+                    };
+                }
+            } else {
+                for (index, &value) in packed.iter().enumerate() {
+                    // SAFETY: the same checked column permits unaligned byte stores.
+                    unsafe {
+                        core::ptr::write_volatile((self.address + target + index) as *mut u8, value)
+                    };
+                }
+            }
+        } else {
+            for (offset, &value) in gray.iter().enumerate() {
+                self.pixel(x, y + offset, value);
+            }
+        }
     }
     fn pixel(&mut self, x: usize, y: usize, gray: u8) {
         let bytes = self.info.format.bytes_per_pixel();
-        let offset = y * self.info.stride + x * bytes;
+        let offset = if self.info.rotation == 90 {
+            x * self.info.stride + (self.info.width as usize - 1 - y) * bytes
+        } else {
+            y * self.info.stride + x * bytes
+        };
         debug_assert!(offset + bytes <= self.mapping.physical().size());
         let color = match self.info.format {
             PixelFormat::Rgb565 => {
@@ -70,9 +136,14 @@ pub(crate) fn install() -> Result<bool, DisplayError> {
     }
     let info = ax_display::framebuffer_info()?;
     let mapping = ax_display::framebuffer_mapping()?;
-    let address = ax_hal::mem::phys_to_virt(mapping.physical().start).as_usize();
-    let cells = (info.width as usize / 6)
-        .checked_mul(info.height as usize / 8)
+    let address = mapping.cpu_address();
+    let (width, height) = if info.rotation == 90 {
+        (info.height, info.width)
+    } else {
+        (info.width, info.height)
+    };
+    let cells = (width as usize / 6)
+        .checked_mul(height as usize / 8)
         .ok_or(DisplayError::InvalidState)?;
     let mut renderer = Renderer::new(
         vec![b' '; cells].into_boxed_slice(),
