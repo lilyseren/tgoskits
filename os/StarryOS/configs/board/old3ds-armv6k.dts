@@ -6,7 +6,7 @@
     #address-cells = <1>;
     #size-cells = <1>;
     interrupt-parent = <&gic>;
-    chosen { bootargs = "init=/init"; };
+    chosen { bootargs = "init=/init fbcon=manual"; };
     memory@20000000 { device_type = "memory"; reg = <0x20000000 0x08000000>; };
     cpus {
         #address-cells = <1>; #size-cells = <0>;
@@ -28,6 +28,10 @@
         compatible = "arm,arm11mp-twd-wdt";
         reg = <0x17e00620 0x20>;
         /* Exclusively owned as a timer-mode clocksource, not a reset watchdog. */
+    };
+    input@10146000 {
+        compatible = "nintendo,3ds-input";
+        reg = <0x10146000 0x20>, <0x10142800 0x20>, <0x101401c0 0x20>;
     };
     framebuffer@23ef0000 {
         compatible = "nintendo,luma-firm-framebuffer";

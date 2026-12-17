@@ -28,7 +28,7 @@ use self::terminal::{
     termios::{Termios, Termios2},
 };
 pub(crate) use self::{
-    framebuffer::install as install_framebuffer_console,
+    framebuffer::{install as install_framebuffer_console, is_active as framebuffer_console_active},
     pts::{DevPtsOptions, PtsInstance},
 };
 pub use self::{

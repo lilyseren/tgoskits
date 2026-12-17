@@ -1,0 +1,90 @@
+# Old 3DS 双屏终端设计与状态
+
+## 用户目标与分层
+
+默认从快速早期屏幕输出进入 Bash；下屏提供黑白、大按键触摸键盘，
+Ctrl/Shift/Alt 等待下一键，符号页、Fn两页及第三页实体按键表。
+用户执行 /root/enable-fb0.sh 才切换上屏的内核framebuffer文字控制台。
+BusyBox、GNU Bash（含Readline）、GNU Nano和未修改Neofetch 7.1.0作为普通用户程序运行。
+
+ARM9只完成FIRM启动交接并停驻，不运行另一个输入或显示内核。
+设备树提供mailbox/VRAM、HID_PAD、SPI2、CFG11资源；ARM32后端没有3DS地址。
+someboot验证固件保留的上下屏地址与范围；下屏资源不存在或与上屏重叠时不发布。
+Luma显示适配器在同一个rdif-display所有者中分别保存两个输出；
+原GPU运行时为每个可用输出分配/保留映射，原fbdev注册fb0/fb1。
+原单输出接口仍指向第一个可用输出，其他设备的调度/VFS保持原实现。
+当前沿用固件配置的扫描时序，没有声称实现PDC复位、模式切换或加速驱动。
+
+## 输入与终端所有权
+
+板级输入适配器独占SPI2，初始化后不注册中断；用户态每16ms以非阻塞read
+拉取原evdev。每次evdev排空只采样一次硬件，SPI等待有界，错误后关闭触摸、
+保留实体按键并打印原因。没有在共享调度器内建立板级轮询器或TIOCSTI注入。
+输入通过Linux按键码、ABS_X/Y、BTN_TOUCH、SYN_REPORT发布。
+
+用户态终端父进程保留原stdout，独占底屏fb1并读取evdev；
+子进程setsid、绑定原PTY从端，启动真实交互Bash。键盘只写PTY主端，
+行规程、信号、作业控制与会话仍由原StarryOS处理。父进程保存部分写入，
+输入队列有界；错误会在控制台显示。退出Shell不让PID1返回内核。
+键盘界面不属于内核，后续图形程序也可以打开下屏绘制。
+
+## 显示交接与兼容边界
+
+Old 3DS bootargs包含fbcon=manual；其他平台默认自动绑定行为保留。
+未交接时Luma顶屏只保留准备状态，不覆盖早期输出，也不逐帧复制整屏；\n提交返回Pending，首次实际呈现后才完成该一次性交接fence，下屏独立提交。
+/sys/class/vtconsole/vtcon1/bind读取真实绑定状态；写1串行执行一次交接。
+早期输出退役后不重新创建所有者，写0明确返回不支持，重启回退。
+此节点仅覆盖本项目的单向交接子集，不等于完整Linux VT绑定/解绑能力。
+交接后的刷新错误不恢复早期所有者，避免两个写者并存。
+
+字体采用DejaVu Sans Mono 13px，统一8x16栅格，所有键帽同字号；
+二值化保证背景0、文字/线框255，附字体许可。上屏原6x8字体保持原大小。
+共享axfb-console补入常见VT100光标、清行、滚动区域、插删与反白操作，
+仍是ASCII单色控制台，没有宣称完整终端仿真或Unicode。
+
+## 方案比较与剩余风险
+
+直接读/dev/mem或ARM9另跑输入服务会绕过原设备生命周期，因此选择原GPU、
+fbdev和evdev边界；内核绘制产品键盘会让布局与硬件耦合，因此界面放用户态。
+新设备可复用ARM32与PTY，重新提供其板级显示/输入驱动，不复制调度器。
+
+高风险资源映射、unsafe与交接边界仍待独立领域审查；本地提交为实验开发记录，
+没有合并或发布上游。原始触摸坐标默认按0..4095线性换算，Fn第三页可做两点校准；出厂校准、实机偏差、
+长按重复、完整VT控制和显示吞吐尚未确认。SPI失败不会冒充触摸可用。
+固件boot-time资源永久保留，不提供热解绑；关闭用户终端不解除内核映射。
+
+## 硬件事实来源
+
+- [libn3ds SPI寄存器](https://github.com/profi200/libn3ds/blob/master/include/arm11/drivers/spi.h)
+- [CFG11接口选择](https://github.com/profi200/libn3ds/blob/master/include/arm11/drivers/cfg11.h)
+- [GodMode9 CODEC寄存器与触摸采样](https://github.com/d0k3/GodMode9/blob/master/arm11/source/hw/codec.c)
+- [Linux v6.6终端绑定语义](https://github.com/torvalds/linux/blob/v6.6/drivers/tty/vt/vt.c)
+
+2026-12-17查阅上游硬件寄存器与线协议事实，独立编写Rust适配；未复制其驱动源码。
+链接中的master是查阅入口，不能当成固定版本的系统调用兼容性证据。
+
+## 已取得的证据
+
+- 双屏/输入初版原xtask Old3DS目标构建通过；本批无实机结论。
+- 显示/启动相关4包21项Clippy通过。
+- ax-driver的46项通过，第47项因离线缓存缺bit-struct 0.3.2中止，剩余120项未运行；
+  该矩阵不能证明ARM板级代码完整检查。
+- 用户终端C经ARM目标和宿主-Wall -Wextra -Werror编译，统一字体布局可绘制。
+- PTY/Neofetch/Nano与最终固件验证结果完成后追加，不将候选产物当作运行通过。
+
+## 实际用户程序运行（QEMU RealView，非Old3DS实机）
+
+原内核和交互PTY运行未修改的Neofetch7.1.0，NEOFETCH_EXIT:0；
+输出读取到StarryOS ARM32、Bash5.2.37、/dev/pts/0、运行时间和内存。
+CPU型号字段为空；没有补写硬件型号。uname版本来自原项目UTS命名空间，
+不是重新识别或运行了Linux内核。完整UART记录在qemu-terminal-2/uart.log。
+
+GNU Nano8.3已通过键盘字节输入、Ctrl-O写文件、回车确认、Ctrl-X退出，
+cat读回Hello from GNU Nano on StarryOS ARM32.，NANO_EDIT_SAVE_EXIT:0。
+该运行暴露_newselect入口缺失；入口已接原共享实现，修复后运行待追加。
+应用可用的这部分证据不等于完整系统调用或每个终端控制序列正确。
+
+包络与用户态源文件hash：
+- neofetch-7.1.0: SHA-256 3dc33493e54029fb1528251552093a9f9a2894fcf94f9c3a6f809136a42348c7
+- nano-8.3.tar.xz: SHA-256 551b717b2e28f7e90f749323686a1b5bbbd84cfa1390604d854a3ca3778f111e
+- ncurses-6.5.tar.gz: SHA-256 136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6

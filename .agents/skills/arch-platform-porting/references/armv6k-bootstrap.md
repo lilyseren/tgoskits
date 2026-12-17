@@ -362,3 +362,12 @@ align(8) TrapFrame 或调用 AAPCS Rust函数。入口先保存整数寄存器�
 较大 initramfs 可由 FIRM 打包器放在 kernel BSS 对齐后的同一段中，
 并通过原 FDT linux,initrd-start/end 保留与解析；不得覆盖BSS或Luma暂存区。
 保留旧小包传输路径。真实 3DS 执行、输入与完整桌面仍需分别验证。
+
+## Old 3DS双屏与交互输出（2026-12-17）
+
+FIRM mailbox的3/6槽为底屏，1/2/4/5为顶屏；someboot验证后传入同一显示
+设备的两个输出，底屏缺失或与顶屏重叠时不发布。Old3DS bootargs使用
+fbcon=manual，默认保留早期顶屏，/sys/class/vtconsole/vtcon1/bind写1后单向移交。
+不要让顶屏的后台fb刷新覆盖未退役的早期输出；底屏可独立服务用户键盘。
+输入资源在板级FDT；用户态通过原evdev和PTY交互，不增加ARM9内核。
+实机触摸校准与性能未确认，设计和当前证据见docs/old3ds-terminal.md。

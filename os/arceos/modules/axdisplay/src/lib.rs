@@ -31,9 +31,10 @@ impl DisplayInfo {
     }
 }
 
-fn default_framebuffer() -> DisplayResult<(DisplayState, Framebuffer, Arc<ax_gpu::MappableBacking>)>
-{
-    let (state, mapping) = ax_gpu::default_framebuffer_mapping()?;
+fn framebuffer_at(
+    index: usize,
+) -> DisplayResult<(DisplayState, Framebuffer, Arc<ax_gpu::MappableBacking>)> {
+    let (state, mapping) = ax_gpu::framebuffer_mapping_at(index)?;
     let framebuffer = state
         .framebuffer
         .clone()
@@ -48,7 +49,12 @@ pub fn has_display() -> bool {
 
 /// Returns the boot framebuffer geometry and size.
 pub fn framebuffer_info() -> DisplayResult<DisplayInfo> {
-    let (_, framebuffer, mapping) = default_framebuffer()?;
+    framebuffer_info_at(0)
+}
+
+/// Geometry of one retained boot output.
+pub fn framebuffer_info_at(index: usize) -> DisplayResult<DisplayInfo> {
+    let (_, framebuffer, mapping) = framebuffer_at(index)?;
     let fb_size = (framebuffer.stride as usize)
         .checked_mul(framebuffer.height as usize)
         .ok_or(DisplayError::InvalidState)?;
@@ -72,7 +78,7 @@ pub fn framebuffer_info() -> DisplayResult<DisplayInfo> {
 /// for the callback's duration, and wait for any GPU write completion first.
 /// The callback must not retain the slice or re-enter GPU/display APIs.
 pub unsafe fn with_framebuffer(access: &mut dyn FnMut(&mut [u8], DisplayInfo)) -> DisplayResult {
-    let (_, _, mapping) = default_framebuffer()?;
+    let (_, _, mapping) = framebuffer_at(0)?;
     let info = framebuffer_info()?;
     ax_gpu::with_display(|_| {
         // SAFETY: the caller promises no CPU or user mapping aliases, while
@@ -90,12 +96,20 @@ pub unsafe fn with_framebuffer(access: &mut dyn FnMut(&mut [u8], DisplayInfo)) -
 /// Retains boot framebuffer memory for mappings and long-lived framebuffer
 /// users. CPU writes must still be serialized through [`with_framebuffer`].
 pub fn framebuffer_backing() -> DisplayResult<Arc<dyn Backing>> {
-    Ok(default_framebuffer()?.2.backing())
+    Ok(framebuffer_at(0)?.2.backing())
 }
 
 /// Retains the boot framebuffer together with its CPU physical mapping.
 pub fn framebuffer_mapping() -> DisplayResult<Arc<ax_gpu::MappableBacking>> {
-    Ok(default_framebuffer()?.2)
+    framebuffer_mapping_at(0)
+}
+/// Number of retained CPU-mappable outputs.
+pub fn framebuffer_count() -> usize {
+    ax_gpu::framebuffer_count()
+}
+/// Retains an indexed output mapping.
+pub fn framebuffer_mapping_at(index: usize) -> DisplayResult<Arc<ax_gpu::MappableBacking>> {
+    Ok(framebuffer_at(index)?.2)
 }
 
 fn same_scanout(active: &ScanoutBuffer, default: &ScanoutBuffer) -> bool {
@@ -110,7 +124,12 @@ fn same_scanout(active: &ScanoutBuffer, default: &ScanoutBuffer) -> bool {
 
 /// Submits full-frame damage for the current output.
 pub fn framebuffer_flush() -> DisplayResult {
-    let (mut state, framebuffer, _) = default_framebuffer()?;
+    framebuffer_flush_at(0)
+}
+
+/// Recommits one retained output without disturbing another output.
+pub fn framebuffer_flush_at(index: usize) -> DisplayResult {
+    let (mut state, framebuffer, _) = framebuffer_at(index)?;
     ax_gpu::with_display(|device| {
         let Some(active) = device.current_state(state.output)? else {
             return Ok(());

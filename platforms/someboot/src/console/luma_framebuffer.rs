@@ -10,6 +10,7 @@ const CELLS: usize = (WIDTH / 6) * (HEIGHT / 8);
 struct EarlySurface {
     buffers: heapless::Vec<usize, 4>,
     mailbox: usize,
+    bottom: heapless::Vec<usize, 2>,
 }
 type Framebuffer = TextConsole<[u8; CELLS], EarlySurface>;
 static FRAMEBUFFER: BootCell<Option<Framebuffer>> = BootCell::new(None);
@@ -101,11 +102,38 @@ pub(crate) fn initialize() -> bool {
         for address in physical {
             buffers.push(mapped + address - vram).ok()?;
         }
+        let mut bottom = heapless::Vec::new();
+        for slot in [3, 6] {
+            // SAFETY: both slots are inside the validated, retained mailbox.
+            let address =
+                unsafe { core::ptr::read_volatile((mailbox + slot * 4) as *const u32) } as usize;
+            if address < vram || address.checked_add(320 * HEIGHT * 3)? > vram_end {
+                bottom.clear();
+                break;
+            }
+            let address = mapped + address - vram;
+            if buffers
+                .iter()
+                .any(|&top| address < top + FRAME_BYTES && top < address + 320 * HEIGHT * 3)
+                || bottom.iter().any(|&other| {
+                    other != address
+                        && address < other + 320 * HEIGHT * 3
+                        && other < address + 320 * HEIGHT * 3
+                })
+            {
+                bottom.clear();
+                break;
+            }
+            if !bottom.contains(&address) {
+                bottom.push(address).ok()?;
+            }
+        }
         Framebuffer::new(
             [b' '; CELLS],
             EarlySurface {
                 buffers,
                 mailbox: mailbox_paddr,
+                bottom,
             },
         )
     });
@@ -221,19 +249,28 @@ pub struct DisplayResources {
 }
 /// Read on the sole supported CPU; IRQ exclusion serializes against early output.
 pub fn display_resources() -> Option<DisplayResources> {
+    display_resources_at(0)
+}
+/// Validated top (0) or bottom (1) scanout resources.
+pub fn display_resources_at(index: usize) -> Option<DisplayResources> {
     let restore = ax_cpu::interrupt::irqs_enabled();
     ax_cpu::interrupt::disable_irqs();
-    let result = FRAMEBUFFER.as_ref().map(|renderer| {
+    let result = FRAMEBUFFER.as_ref().and_then(|renderer| {
         let surface = renderer.surface();
+        let source: &[usize] = match index {
+            0 => &surface.buffers,
+            1 if !surface.bottom.is_empty() => &surface.bottom,
+            _ => return None,
+        };
         let mut buffers = [0; 4];
-        buffers[..surface.buffers.len()].copy_from_slice(&surface.buffers);
-        DisplayResources {
+        buffers[..source.len()].copy_from_slice(source);
+        Some(DisplayResources {
             mailbox: surface.mailbox,
             buffers,
-            count: surface.buffers.len(),
-            width: WIDTH,
+            count: source.len(),
+            width: if index == 0 { WIDTH } else { 320 },
             height: HEIGHT,
-        }
+        })
     });
     if restore {
         ax_cpu::interrupt::enable_irqs();

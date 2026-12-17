@@ -6,7 +6,7 @@ use ax_display::{DisplayError, DisplayInfo, PixelFormat};
 use ax_lazyinit::OnceLock;
 use axfb_console::{Surface, TextConsole};
 
-use crate::sync::RawSpinLock;
+use crate::sync::{Mutex, RawSpinLock};
 
 struct FramebufferSurface {
     // Retains the original DMA allocation behind every volatile pixel store.
@@ -47,6 +47,7 @@ impl Surface for FramebufferSurface {
 }
 type Renderer = TextConsole<Box<[u8]>, FramebufferSurface>;
 static RENDERER: OnceLock<RawSpinLock<Renderer>> = OnceLock::new();
+static INSTALL: Mutex<()> = Mutex::new(());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 fn write_bytes(bytes: &[u8]) -> usize {
     let Some(renderer) = RENDERER.get() else {
@@ -54,9 +55,9 @@ fn write_bytes(bytes: &[u8]) -> usize {
     };
     renderer.lock_irqsave().write_bytes(bytes)
 }
-/// Called after the original /dev/fb0 node is registered. Failure keeps the
-/// previous console owner. The first successful presentation precedes routing.
+/// Task-context, serialized one-way handoff after the fbdev node exists.
 pub(crate) fn install() -> Result<bool, DisplayError> {
+    let _install = INSTALL.lock();
     if ACTIVE.load(Ordering::Acquire) {
         return Ok(true);
     }
@@ -85,9 +86,9 @@ pub(crate) fn install() -> Result<bool, DisplayError> {
     renderer.clear();
     renderer.write_bytes(b"StarryOS /dev/fb0 console ready\n");
     RENDERER.call_once(|| RawSpinLock::new(renderer));
-    ax_display::framebuffer_flush()?;
     ax_hal::console::install_output_sink(write_bytes).map_err(|_| DisplayError::Unsupported)?;
     ACTIVE.store(true, Ordering::Release);
+    ax_display::framebuffer_flush()?;
     info!("/dev/fb0 console output active; early screen output retired");
     Ok(true)
 }
@@ -103,4 +104,9 @@ pub(super) fn window_size() -> Option<super::terminal::WindowSize> {
         ws_xpixel: u16::try_from(renderer.surface().width()).ok()?,
         ws_ypixel: u16::try_from(renderer.surface().height()).ok()?,
     })
+}
+
+/// Whether the one-way output handoff has committed.
+pub(crate) fn is_active() -> bool {
+    ACTIVE.load(Ordering::Acquire)
 }

@@ -1,5 +1,6 @@
 //! Luma's retained RGB8 scanout behind the original display-only GPU interface.
 use alloc::{string::ToString, vec, vec::Vec};
+use core::num::NonZeroU64;
 
 use ax_sync::PreemptIrqSaveGuard;
 use dma_api::{DmaConstraints, DmaDeviceInfo, DmaDomainId};
@@ -21,13 +22,16 @@ crate::model_register!(
     priority: ProbePriority::DEFAULT,
     probe_kinds: &[ProbeKind::Fdt { compatibles: &["nintendo,luma-firm-framebuffer"], on_probe: probe }],
 );
-struct LumaDisplay {
+struct LumaOutput {
     resources: someboot::console::luma_framebuffer::DisplayResources,
     current: Option<DisplayState>,
     staging: Vec<u8>,
     previous: Vec<u8>,
     rotated: Vec<u8>,
     cache_valid: bool,
+}
+struct LumaDisplay {
+    outputs: Vec<LumaOutput>,
 }
 fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
     let (info, platform) = probe.into_parts();
@@ -38,32 +42,36 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
             "Luma display does not match the retained boot owner",
         ));
     }
-    let size = resources
-        .width
-        .checked_mul(resources.height)
-        .and_then(|n| n.checked_mul(3))
-        .ok_or_else(|| OnProbeError::other("Luma framebuffer size overflow"))?;
-    let dma = axklib::dma::device(DmaDeviceInfo::new(
-        DmaDomainId::Direct,
-        crate::binding_resolver::platform_default_dma_coherency(),
-        DmaConstraints::new(u32::MAX as u64),
-    ));
-    platform.register_gpu_display_with_info(
-        LumaDisplay {
+    let mut outputs = Vec::new();
+    for index in 0..2 {
+        let Some(resources) = someboot::console::luma_framebuffer::display_resources_at(index)
+        else {
+            continue;
+        };
+        let size = resources
+            .width
+            .checked_mul(resources.height)
+            .and_then(|n| n.checked_mul(3))
+            .ok_or_else(|| OnProbeError::other("Luma framebuffer size overflow"))?;
+        outputs.push(LumaOutput {
             resources,
             current: None,
             staging: vec![0; size],
             previous: vec![0; size],
             rotated: vec![0; size],
             cache_valid: false,
-        },
-        dma,
-        BindingInfo::empty(),
-    );
+        });
+    }
+    let dma = axklib::dma::device(DmaDeviceInfo::new(
+        DmaDomainId::Direct,
+        crate::binding_resolver::platform_default_dma_coherency(),
+        DmaConstraints::new(u32::MAX as u64),
+    ));
+    platform.register_gpu_display_with_info(LumaDisplay { outputs }, dma, BindingInfo::empty());
     log::info!("Luma framebuffer registered through rdif-display (fixed RGB888, CPU presentation)");
     Ok(())
 }
-impl LumaDisplay {
+impl LumaOutput {
     fn mode(&self) -> Mode {
         Mode {
             width: self.resources.width as u32,
@@ -71,11 +79,15 @@ impl LumaDisplay {
             refresh_millihz: 0,
         }
     }
-    fn present(&mut self) {
+    fn present(&mut self, runtime_owns: bool) {
         let width = self.resources.width;
         let height = self.resources.height;
         let stride = width * 3;
-        let runtime_owns = someboot::console::luma_framebuffer::runtime_owns_display();
+        // Top stays with the fast early renderer until an explicit handoff.
+        // Bottom is independently owned by this display device.
+        if !runtime_owns {
+            return;
+        }
         // An unchanged logical frame needs no transpose, VRAM traffic, or cache
         // copy. The shared fbdev refresh task can still observe userspace mmap.
         if self.cache_valid && runtime_owns && self.staging == self.previous {
@@ -191,46 +203,65 @@ impl GpuDevice for LumaDisplay {
     fn completion_status(&mut self, completion: Completion) -> Result<CompletionStatus, GpuError> {
         match completion {
             Completion::Complete => Ok(CompletionStatus::Complete),
+            Completion::Pending(fence) if fence.get() == 1 => {
+                if self
+                    .outputs
+                    .first()
+                    .is_some_and(|output| output.cache_valid)
+                {
+                    Ok(CompletionStatus::Complete)
+                } else {
+                    Ok(CompletionStatus::Pending)
+                }
+            }
             _ => Err(GpuError::InvalidHandle),
         }
     }
 }
 impl DisplayController for LumaDisplay {
     fn output_count(&self) -> u32 {
-        1
+        self.outputs.len() as u32
     }
     fn output(&self, id: OutputId) -> Result<OutputInfo, DisplayError> {
-        if id.id() != 0 {
-            return Err(DisplayError::InvalidOutput);
-        }
+        let output = self
+            .outputs
+            .get(id.id() as usize)
+            .ok_or(DisplayError::InvalidOutput)?;
         Ok(OutputInfo {
             id,
-            name: "3DS top screen".to_string(),
+            name: if id.id() == 0 {
+                "3DS top screen"
+            } else {
+                "3DS bottom screen"
+            }
+            .to_string(),
             kind: OutputKind::Internal,
             connected: true,
             physical_size_mm: None,
-            modes: vec![self.mode()],
-            preferred_mode: Some(self.mode()),
+            modes: vec![output.mode()],
+            preferred_mode: Some(output.mode()),
             formats: vec![PixelFormat::Rgb888],
         })
     }
     fn current_state(&self, id: OutputId) -> Result<Option<DisplayState>, DisplayError> {
-        if id.id() != 0 {
-            return Err(DisplayError::InvalidOutput);
-        }
-        Ok(self.current.clone())
+        let output = self
+            .outputs
+            .get(id.id() as usize)
+            .ok_or(DisplayError::InvalidOutput)?;
+        Ok(output.current.clone())
     }
     fn check(&self, state: &DisplayState) -> Result<(), DisplayError> {
-        if state.output.id() != 0 {
-            return Err(DisplayError::InvalidOutput);
-        }
+        let output = self
+            .outputs
+            .get(state.output.id() as usize)
+            .ok_or(DisplayError::InvalidOutput)?;
         let Some(framebuffer) = &state.framebuffer else {
             return Ok(());
         };
-        if state.mode != Some(self.mode())
-            || framebuffer.width != self.mode().width
-            || framebuffer.height != self.mode().height
-            || framebuffer.stride as usize != self.resources.width * 3
+        if state.mode != Some(output.mode())
+            || framebuffer.width != output.mode().width
+            || framebuffer.height != output.mode().height
+            || framebuffer.stride as usize != output.resources.width * 3
             || framebuffer.offset != 0
             || framebuffer.format != PixelFormat::Rgb888
         {
@@ -239,7 +270,7 @@ impl DisplayController for LumaDisplay {
         let ScanoutBuffer::Backing(backing) = &framebuffer.buffer else {
             return Err(DisplayError::Unsupported);
         };
-        if backing.domain_id() != DmaDomainId::Direct || backing.len() < self.staging.len() {
+        if backing.domain_id() != DmaDomainId::Direct || backing.len() < output.staging.len() {
             return Err(DisplayError::InvalidState);
         }
         for damage in &state.damage {
@@ -259,21 +290,33 @@ impl DisplayController for LumaDisplay {
     }
     fn commit(&mut self, state: &DisplayState) -> Result<Completion, DisplayError> {
         self.check(state)?;
+        let output = &mut self.outputs[state.output.id() as usize];
+        if state.output.id() == 0 && !someboot::console::luma_framebuffer::runtime_owns_display() {
+            // The one-way console handoff owns this deferred presentation.
+            // Retain only the prepared state, without a full-frame CPU snapshot
+            // every refresh tick. The single token stays pending until the first
+            // actual top-screen presentation, which subsumes deferred refreshes.
+            output.current = Some(state.clone());
+            return Ok(Completion::Pending(NonZeroU64::new(1).unwrap()));
+        }
+
         if let Some(framebuffer) = &state.framebuffer {
             let ScanoutBuffer::Backing(backing) = &framebuffer.buffer else {
                 return Err(DisplayError::Unsupported);
             };
             // Stage the complete CPU snapshot before the first hardware write:
             // an unsupported copy or short read leaves the previous scanout intact.
-            let count = backing.copy_to_cpu(0, &mut self.staging)?;
-            if count != self.staging.len() {
+            let count = backing.copy_to_cpu(0, &mut output.staging)?;
+            if count != output.staging.len() {
                 return Err(DisplayError::InvalidState);
             }
         } else {
-            self.staging.fill(0);
+            output.staging.fill(0);
         }
-        self.present();
-        self.current = Some(state.clone());
+        output.present(
+            state.output.id() != 0 || someboot::console::luma_framebuffer::runtime_owns_display(),
+        );
+        output.current = Some(state.clone());
         Ok(Completion::Complete)
     }
     fn commit_status(&mut self, completion: Completion) -> Result<CompletionStatus, DisplayError> {

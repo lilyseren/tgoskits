@@ -82,10 +82,10 @@ struct FixScreenInfo {
     pub _padding2: u16,    // Explicit tail bytes in the 64-bit ABI
 }
 
-async fn refresh_task() {
+async fn refresh_task(index: usize) {
     let delay = core::time::Duration::from_secs_f32(1. / 60.);
     loop {
-        if ax_display::framebuffer_flush().is_err() {
+        if ax_display::framebuffer_flush_at(index).is_err() {
             warn!("Failed to refresh framebuffer");
         }
         crate::task::future::sleep(delay).await;
@@ -93,16 +93,17 @@ async fn refresh_task() {
 }
 
 pub struct FrameBuffer {
+    index: usize,
     mapping: Arc<MappableBacking>,
 }
 impl FrameBuffer {
-    pub fn new() -> Self {
-        crate::task::kernel_thread_builder("fb-refresh".into())
-            .spawn(|| crate::task::future::block_on(refresh_task()))
-            .expect("failed to spawn kernel thread");
-        let mapping = ax_display::framebuffer_mapping()
+    pub fn new(index: usize) -> Self {
+        let mapping = ax_display::framebuffer_mapping_at(index)
             .expect("display backing must exist when /dev/fb0 is registered");
-        Self { mapping }
+        crate::task::kernel_thread_builder("fb-refresh".into())
+            .spawn(move || crate::task::future::block_on(refresh_task(index)))
+            .expect("failed to spawn kernel thread");
+        Self { index, mapping }
     }
 }
 impl DeviceDriver for FrameBuffer {
@@ -125,7 +126,7 @@ impl DeviceDriver for FrameBuffer {
         match cmd {
             // FBIOGET_VSCREENINFO
             0x4600 => {
-                let info = ax_display::framebuffer_info().map_err(|_| VfsError::Io)?;
+                let info = ax_display::framebuffer_info_at(self.index).map_err(|_| VfsError::Io)?;
                 let bpp = info.format.bytes_per_pixel() as u32;
                 let (red, green, blue, transp) = match info.format {
                     PixelFormat::Rgb565 => ((11, 5), (5, 6), (0, 5), (0, 0)),
@@ -182,7 +183,7 @@ impl DeviceDriver for FrameBuffer {
             0x4601 => Ok(0),
             // FBIOGET_FSCREENINFO
             0x4602 => {
-                let info = ax_display::framebuffer_info().map_err(|_| VfsError::Io)?;
+                let info = ax_display::framebuffer_info_at(self.index).map_err(|_| VfsError::Io)?;
                 let mut id = [0u8; 16];
                 if let Some(identity) = ax_gpu::identity() {
                     let name = identity.device_name.as_bytes();

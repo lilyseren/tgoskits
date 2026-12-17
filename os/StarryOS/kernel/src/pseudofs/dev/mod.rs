@@ -573,20 +573,22 @@ fn builder(
             DeviceNode::new(fs.clone(), SpecialNodeKind::BlockDevice, id, driver).into_ops(),
         );
     }
-    if ax_display::has_display() {
+    for index in 0..ax_display::framebuffer_count() {
         root.add(
-            "fb0",
+            format!("fb{index}"),
             DeviceNode::new(
                 fs.clone(),
                 SpecialNodeKind::CharacterDevice,
-                DeviceId::new(29, 0),
-                Arc::new(fb::FrameBuffer::new()),
+                DeviceId::new(29, index as u32),
+                Arc::new(fb::FrameBuffer::new(index)),
             )
             .into_ops(),
         );
     }
 
-    if ax_display::has_display() {
+    let manual_fbcon = ax_runtime::hal::boot::bootargs().unwrap_or("")
+        .split_ascii_whitespace().any(|arg| arg == "fbcon=manual");
+    if ax_display::has_display() && !manual_fbcon {
         if let Err(error) = tty::install_framebuffer_console() {
             warn!("Framebuffer console preparation failed; retaining early output: {error:?}");
         }
@@ -987,3 +989,5 @@ mod host_tests {
         assert!(super::fold_seed_word_xors_into_byte_indices());
     }
 }
+
+pub(crate) use tty::{framebuffer_console_active, install_framebuffer_console};

@@ -67,6 +67,7 @@ struct GpuRuntime {
     irq: Option<IrqId>,
     default_scanout: Option<DisplayState>,
     default_mapping: Option<Arc<MappableBacking>>,
+    extra_scanouts: Vec<(DisplayState, Arc<MappableBacking>)>,
 }
 
 /// OS mapping information for an allocation from the registered GPU's DMA
@@ -133,20 +134,21 @@ pub fn init_gpu(devices: impl IntoIterator<Item = GpuRegistration>) {
     log::info!("Use GPU device: {}", identity.device_name);
 
     let endpoint = registration.device.gpu().take_irq_endpoint();
-    let default_scanout = match registration.device.display() {
-        Some(device) => match create_default_scanout(device, &registration.dma) {
-            Ok(state) => state,
-            Err(error) => {
-                log::warn!("GPU display initialization failed: {error}");
-                None
+    let mut scanouts = Vec::new();
+    if let Some(device) = registration.device.display() {
+        for index in 0..device.output_count() {
+            match create_default_scanout(device, &registration.dma, OutputId::new(index)) {
+                Ok(Some(scanout)) => scanouts.push(scanout),
+                Ok(None) => {}
+                Err(error) => log::warn!("GPU output {index} initialization failed: {error}"),
             }
-        },
-        None => None,
-    };
-
-    let (default_scanout, default_mapping) = match default_scanout {
-        Some((state, mapping)) => (Some(state), Some(mapping)),
-        None => (None, None),
+        }
+    }
+    let (default_scanout, default_mapping) = if scanouts.is_empty() {
+        (None, None)
+    } else {
+        let (state, mapping) = scanouts.remove(0);
+        (Some(state), Some(mapping))
     };
     MAIN_GPU.init_once(Mutex::new(GpuRuntime {
         device: registration.device,
@@ -155,6 +157,7 @@ pub fn init_gpu(devices: impl IntoIterator<Item = GpuRegistration>) {
         irq: registration.irq,
         default_scanout,
         default_mapping,
+        extra_scanouts: scanouts,
     }));
     if let Some(endpoint) = endpoint {
         GPU_IRQ_ENDPOINT.init_once(endpoint);
@@ -164,11 +167,12 @@ pub fn init_gpu(devices: impl IntoIterator<Item = GpuRegistration>) {
 fn create_default_scanout(
     device: &mut dyn GpuDisplay,
     dma: &DeviceDma,
+    output: OutputId,
 ) -> Result<Option<(DisplayState, Arc<MappableBacking>)>, DisplayError> {
-    let output = (0..device.output_count())
-        .map(OutputId::new)
-        .find_map(|id| device.output(id).ok().filter(|info| info.connected))
-        .ok_or(DisplayError::NotAvailable)?;
+    let output = device.output(output)?;
+    if !output.connected {
+        return Ok(None);
+    }
     let Some(mode) = output
         .preferred_mode
         .or_else(|| output.modes.first().copied())
@@ -354,10 +358,33 @@ pub fn allocate_mappable_backing(len: NonZeroUsize) -> Result<Arc<MappableBackin
 /// The boot framebuffer and its CPU physical mapping remain owned by the
 /// runtime even when an application presents a different scanout resource.
 pub fn default_framebuffer_mapping() -> Result<(DisplayState, Arc<MappableBacking>), DisplayError> {
+    framebuffer_mapping_at(0)
+}
+
+/// Number of successfully initialized, CPU-mappable boot outputs.
+pub fn framebuffer_count() -> usize {
+    if !has_gpu() {
+        return 0;
+    }
+    let runtime = MAIN_GPU.lock();
+    usize::from(runtime.default_mapping.is_some()) + runtime.extra_scanouts.len()
+}
+
+/// Retains an indexed boot output under the existing single GPU owner.
+pub fn framebuffer_mapping_at(
+    index: usize,
+) -> Result<(DisplayState, Arc<MappableBacking>), DisplayError> {
     if !has_gpu() {
         return Err(DisplayError::NotAvailable);
     }
     let runtime = MAIN_GPU.lock();
+    if index != 0 {
+        return runtime
+            .extra_scanouts
+            .get(index - 1)
+            .cloned()
+            .ok_or(DisplayError::NotAvailable);
+    }
     let state = runtime
         .default_scanout
         .clone()
