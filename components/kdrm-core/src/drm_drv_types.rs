@@ -26,7 +26,7 @@ use crate::{
 
 #[repr(C)]
 pub struct DrmDriver {
-    pub load: Option<unsafe extern "C" fn(*mut DrmDevice, u64) -> i32>,
+    pub load: Option<unsafe extern "C" fn(*mut DrmDevice, core::ffi::c_ulong) -> i32>,
     pub open: Option<unsafe extern "C" fn(*mut DrmDevice, *mut DrmFile) -> i32>,
     pub postclose: Option<unsafe extern "C" fn(*mut DrmDevice, *mut DrmFile)>,
     pub unload: Option<unsafe extern "C" fn(*mut DrmDevice)>,

@@ -1195,7 +1195,7 @@ pub unsafe extern "C" fn mock_drm_getfile(minor: *mut DrmMinor, flags: c_uint) -
         return core::ptr::null_mut();
     }
     let filp = Box::into_raw(Box::new(File {
-        _before_f_mapping: [0; 16],
+        _before_f_mapping: Default::default(),
         f_mapping: core::ptr::null_mut(),
         private_data: file.cast(),
         f_inode: core::ptr::null_mut(),

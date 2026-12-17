@@ -42,6 +42,9 @@ pub unsafe extern "C" fn drm_vma_offset_manager_init(
     if mgr.is_null() {
         return;
     }
+    // The MM allocator uses fixed 64-bit ranges; native C page counts may be 32-bit.
+    #[cfg(target_pointer_width = "32")]
+    let (page_offset, size) = (u64::from(page_offset), u64::from(size));
     // SAFETY: `mgr` is verified non-null above and points to properly aligned, writable storage
     // for `DrmVmaOffsetManager`.
     // - `write_bytes` zeroes the `vm_lock` rwlock structure to an unlocked state.
@@ -89,6 +92,8 @@ pub unsafe extern "C" fn drm_vma_offset_lookup_locked(
     if mgr.is_null() {
         return core::ptr::null_mut();
     }
+    #[cfg(target_pointer_width = "32")]
+    let (start, pages) = (u64::from(start), u64::from(pages));
     // SAFETY: `mgr` is checked non-null above and caller holds read access via `(*mgr).vm_lock`.
     // - Interval tree links in `vm_addr_space_mm` are traversed while holding the lock.
     // - `offset_of!(DrmMmNode, rb)` correctly recovers the enclosing `DrmMmNode` from the `RbNode`.
@@ -148,6 +153,8 @@ pub unsafe extern "C" fn drm_vma_offset_add(
     if mgr.is_null() || node.is_null() {
         return -drm_kapi::config::EINVAL;
     }
+    #[cfg(target_pointer_width = "32")]
+    let pages = u64::from(pages);
     // SAFETY: `mgr` and `node` are checked non-null above.
     // - `write_lock` on `(*mgr).vm_lock` provides mutual exclusion for inserting into `(*mgr).vm_addr_space_mm`.
     // - `drm_mm_node_allocated` checks whether `(*node).vm_node` is already in an mm allocator.
