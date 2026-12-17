@@ -253,3 +253,17 @@ Ctrl+C终止命令仍待确认。后续主线恢复推进常用程序和ARM Linu
 
 用户后续实机确认：v14 的 `sleep 30` 可以由 Ctrl+C 立即中断并返回提示符。
 该证据覆盖普通前台中断，不证明此前 trace 采集停顿的根因已修复。
+
+
+## v18 最终键盘布局
+
+顶栏Esc、Tab、居中ABC/FN栏目、Del、Backspace；Enter位于Z行右侧。
+Space扩至原Sym位置，底部原Esc改Sym、移除底部Tab，四个标点键为 . / - _。
+方向输入只用D-pad。保留黑白、统一8x16字体和原局部重绘。
+A/Start Enter、B Backspace、L按住Ctrl、R Tab、Select切Fn页。触摸Ctrl仍锁存
+到下一键，独立于实体L松开状态。X/Y不再向PTY发Tab/Escape；GUI的X右/Y左
+及摇杆指针尚未实现，不能把帮助页的预定角色当成支持证据。
+ARM C和宿主预览-Wall -Wextra -Werror通过；布局已查看，实机输入待确认。
+未改Rust内核，不重复编译/运行QEMU。v18包含v15文件ABI和可选动态BusyBox，
+动态运行待用户空闲实测。FIRM15597056字节，SHA256
+bfa23d4bae03c9ff101420da6842fc0d9d84c1a599b65a2f8cc32304e618c599。

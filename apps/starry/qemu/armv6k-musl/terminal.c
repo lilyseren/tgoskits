@@ -22,7 +22,7 @@ enum { CHAR, SEND, SHIFT, CTRL, ALT, SYMBOL, FUNCTION, FUNCTION_FIRST, CALIBRATE
 struct key { int x,y,w,h,action; char label[16],text[20]; };
 struct event { int32_t sec,usec; uint16_t type,code; int32_t value; };
 static struct key keys[64];
-static int nkeys,page,shift,ctrl,alt,fb=-1,master=-1,stride=960,fb_height=240,native_rotation;
+static int nkeys,page,shift,ctrl,alt,held_ctrl,fb=-1,master=-1,stride=960,fb_height=240,native_rotation;
 static unsigned char *pixels,tx[4096];
 static size_t tx_count;
 static int selected=-1,redraw=1,pixels_mapped;
@@ -40,17 +40,18 @@ static void queue(const char *text) {
     memcpy(tx+tx_count,text,size); tx_count+=size;
 }
 static void send_key(const char *text) {
+    int control=ctrl || held_ctrl;
     int modifiers=shift || ctrl || alt;
     char translated[48];size_t size=strlen(text);
     if(size==1) {
         unsigned char byte=text[0];
         if(shift && byte>='a' && byte<='z')byte-=32;
-        if(ctrl && ((byte>='@' && byte<='_') || (byte>='a' && byte<='z')))byte&=31;
-        else if(ctrl && byte==' ')byte=0;
+        if(control && ((byte>='@' && byte<='_') || (byte>='a' && byte<='z')))byte&=31;
+        else if(control && byte==' ')byte=0;
         if(alt && tx_count<sizeof(tx))tx[tx_count++]=27;
         if(tx_count<sizeof(tx))tx[tx_count++]=byte;
-    } else if(size>=3 && text[0]==27 && (shift || ctrl || alt)) {
-        int mod=1+shift+2*alt+4*ctrl;
+    } else if(size>=3 && text[0]==27 && (shift || control || alt)) {
+        int mod=1+shift+2*alt+4*control;
         if((text[1]=='[' || text[1]=='O') && size==3) {
             snprintf(translated,sizeof(translated),"\033[1;%d%c",mod,text[2]);queue(translated);
         } else if(text[size-1]=='~') {
@@ -70,32 +71,39 @@ static void row_chars(const char *text,int y) {
     for(int i=0;i<n;i++) {
         char label[2]={text[i],0},output[2]={text[i],0};
         if(output[0]>='A' && output[0]<='Z')output[0]+=32;
-        add(i*320/n,y,(i+1)*320/n-i*320/n,44,label,output,CHAR);
+        add(i*320/n,y,(i+1)*320/n-i*320/n,40,label,output,CHAR);
     }
 }
 static void layout(void) {
     nkeys=0;
+    if(page<4) {
+        add(0,0,56,28,"Esc","\033",SEND);
+        add(56,0,56,28,"Tab","\t",SEND);
+        add(184,0,48,28,"Del","\033[3~",SEND);
+        add(232,0,88,28,"Backspace","\177",SEND);
+    }
     if(page==0) {
-        row_chars("QWERTYUIOP",20);row_chars("ASDFGHJKL",64);
-        add(0,108,45,44,"Shift","",SHIFT);
+        row_chars("QWERTYUIOP",28);row_chars("ASDFGHJKL",68);
+        add(0,108,45,40,"Shift","",SHIFT);
         for(int i=0;i<7;i++) {
             char label[2]={"ZXCVBNM"[i],0},output[2]={"zxcvbnm"[i],0};
-            add(45+i*28,108,28,44,label,output,CHAR);
+            add(45+i*28,108,28,40,label,output,CHAR);
         }
-        add(241,108,79,44,"Backspace","\177",SEND);
+        add(241,108,79,40,"Enter","\r",SEND);
     } else if(page==1) {
-        row_chars("1234567890",20);row_chars("!@#$%^&*()",64);row_chars("-_=+[]{}\\|",108);
+        add(136,0,48,28,"ABC","",SYMBOL);
+        row_chars("1234567890",28);row_chars("!@#$%^&*()",68);row_chars("-_=+[]{}\\|",108);
     } else if(page==2) {
         for(int i=0;i<12;i++) {
             char label[8],text[16];snprintf(label,sizeof(label),"F%d",i+1);
             if(i<4)snprintf(text,sizeof(text),"\033O%c",'P'+i);
             else { static const int numbers[]={15,17,18,19,20,21,23,24};snprintf(text,sizeof(text),"\033[%d~",numbers[i-4]); }
-            add((i%4)*80,20+(i/4)*44,80,44,label,text,SEND);
+            add((i%4)*80,28+(i/4)*40,80,40,label,text,SEND);
         }
     } else if(page==3) {
         static const char *names[]={"Home","End","PgUp","PgDn","Ins","Del","Tab","Esc","^C","^D","^Z","^L"};
         static const char *texts[]={"\033[H","\033[F","\033[5~","\033[6~","\033[2~","\033[3~","\t","\033","\003","\004","\032","\014"};
-        for(int i=0;i<12;i++)add((i%4)*80,20+(i/4)*44,80,44,names[i],texts[i],SEND);
+        for(int i=0;i<12;i++)add((i%4)*80,28+(i/4)*40,80,40,names[i],texts[i],SEND);
     }
     if(page==5)return;
     if(page==4) {
@@ -103,16 +111,16 @@ static void layout(void) {
         add(80,196,160,44,"Calibrate","",CALIBRATE);
         add(240,196,80,44,"Fn 1","",FUNCTION_FIRST);return;
     }
-    add(0,152,42,44,"Ctrl","",CTRL);add(42,152,36,44,"Alt","",ALT);
-    add(78,152,40,44,page==1?"ABC":"Sym","",SYMBOL);add(118,152,84,44,"Space"," ",SEND);
-    add(202,152,68,44,"Enter","\r",SEND);add(270,152,50,44,page>=2?"Next":"Fn","",FUNCTION);
+    add(0,148,42,44,"Ctrl","",CTRL);add(42,148,36,44,"Alt","",ALT);
+    add(78,148,192,44,"Space"," ",SEND);
+    add(270,148,50,44,page>=2?"Next":"Fn","",FUNCTION);
     if(page==1) {
         const char *extra[]={";",":","'","\"","<",">",",",".","/","?","\140","~"};
-        for(int i=0;i<12;i++)add(i*320/12,196,(i+1)*320/12-i*320/12,44,extra[i],extra[i],CHAR);
+        for(int i=0;i<12;i++)add(i*320/12,192,(i+1)*320/12-i*320/12,48,extra[i],extra[i],CHAR);
     } else {
-        static const char *names[]={"Esc","Tab","Left","Down","Up","Right"};
-        static const char *texts[]={"\033","\t","\033[D","\033[B","\033[A","\033[C"};
-        for(int i=0;i<6;i++)add(i*320/6,196,(i+1)*320/6-i*320/6,44,names[i],texts[i],SEND);
+        add(0,192,64,48,"Sym","",SYMBOL);
+        const char *punctuation[]={".","/","-","_"};
+        for(int i=0;i<4;i++)add(64+i*64,192,64,48,punctuation[i],punctuation[i],CHAR);
     }
 }
 static void pixel(int x,int y) {
@@ -152,17 +160,17 @@ static void draw_key(int index) {
 }
 static void draw(void) {
     int full=drawn_page!=page || page==5 || !pixels_mapped;
-    int modifiers=drawn_ctrl!=ctrl || drawn_shift!=shift || drawn_alt!=alt;
+    int modifiers=drawn_ctrl!=(ctrl || held_ctrl) || drawn_shift!=shift || drawn_alt!=alt;
     if(full) {layout();memset(pixels,0,(size_t)stride*fb_height);}
     if(full || modifiers) {
-        clear_rect(0,0,320,20);
-        char title[64];
-        snprintf(title,sizeof(title),"%s  %s%s%s",page==0?"ABC":page==1?"SYMBOLS":page==2?"FN 1/3":page==3?"FN 2/3":page==4?"FN 3/3: BUTTONS":"TOUCH CALIBRATION",
-            ctrl?"CTRL ":"",shift?"SHIFT ":"",alt?"ALT":"");
-        label(4,2,title);
+        if(page!=1) {
+            clear_rect(page<4?112:0,0,page<4?72:320,page<4?28:20);
+            const char *title=page==0?"ABC":page==2?"FN1":page==3?"FN2":page==4?"FN 3/3: BUTTONS":"TOUCH CALIBRATION";
+            label((320-(int)strlen(title)*8)/2,page<4?6:2,title);
+        }
     }
     if(full && page==4) {
-        const char *help[]={"A / Start : Enter","B : Backspace","X : Tab    Y : Escape","D-pad : Arrow keys","L : Ctrl (next key)","R : Shift (next key)","Select : Keyboard pages","X here: touch calibration"};
+        const char *help[]={"A / Start : Enter","B : Backspace","D-pad : Arrow keys","L : Ctrl (hold)","R : Tab","Y : Mouse left (GUI)","X : Mouse right (GUI)","Select : Keyboard pages"};
         for(int i=0;i<8;i++)label(8,22+i*20,help[i]);
     }
     if(page==5) {
@@ -172,7 +180,7 @@ static void draw(void) {
         for(int offset=-12;offset<=12;offset++){pixel(x+offset,y);pixel(x,y+offset);}
     }
     for(int i=0;i<nkeys;i++)
-        if(full || key_active(i,selected,ctrl,shift,alt)!=
+        if(full || key_active(i,selected,ctrl || held_ctrl,shift,alt)!=
                    key_active(i,drawn_selected,drawn_ctrl,drawn_shift,drawn_alt))draw_key(i);
     if(fb>=0 && !pixels_mapped) {
         size_t total=(size_t)stride*fb_height,offset=0;
@@ -183,7 +191,7 @@ static void draw(void) {
         }
     }
     drawn_page=page;drawn_selected=selected;
-    drawn_ctrl=ctrl;drawn_shift=shift;drawn_alt=alt;redraw=0;
+    drawn_ctrl=ctrl || held_ctrl;drawn_shift=shift;drawn_alt=alt;redraw=0;
 }
 static void press(int index) {
     if(index<0 || index>=nkeys)return;
@@ -200,13 +208,11 @@ static void press(int index) {
 }
 static void button(unsigned code) {
     if(page==5 && code==305){page=4;redraw=1;return;}
-    if(page==4 && code==307){page=5;cal_step=0;redraw=1;return;}
     switch(code) {
         case 304:case 315:send_key("\r");break;case 305:send_key("\177");break;
-        case 307:send_key("\t");break;case 308:send_key("\033");break;
+        case 311:send_key("\t");break;
         case 103:send_key("\033[A");break;case 108:send_key("\033[B");break;
         case 105:send_key("\033[D");break;case 106:send_key("\033[C");break;
-        case 310:ctrl=!ctrl;redraw=1;break;case 311:shift=!shift;redraw=1;break;
         case 314:page=page<2?2:page==4?0:page+1;redraw=1;break;
     }
 }
@@ -214,7 +220,9 @@ static void input_event(const struct event *e) {
     if(e->type==3 && e->code==0)raw_x=e->value;
     if(e->type==3 && e->code==1)raw_y=e->value;
     if(e->type==1 && e->code==330)touch_down=e->value!=0;
-    else if(e->type==1 && e->value==1)button(e->code);
+    else if(e->type==1 && e->code==310) {
+        held_ctrl=e->value!=0;redraw=1;
+    } else if(e->type==1 && e->value==1)button(e->code);
     if(e->type==0 && e->code==0) {
         if(page==5) {
             if(touch_down && !previous_down) {
