@@ -37,8 +37,29 @@ arm_vector .Larm_irq, 6
 arm_vector .Larm_fiq, 7
 
 .Larm_frame:
+    /*
+     * IRQ may interrupt a function prologue with SP only word aligned.
+     * Save all integer registers first, then move the complete frame down
+     * one word when needed. Rust references and AAPCS calls require 8 bytes.
+     * Forward copying is safe because the destination precedes the source.
+     */
+    tst sp, #4
+    moveq r0, #0
+    beq .Larm_aligned_frame
+    mov r0, sp
+    sub r2, sp, #4
+    mov r3, #20
+.Larm_align_copy:
+    ldr r12, [r0], #4
+    str r12, [r2], #4
+    subs r3, r3, #1
+    bne .Larm_align_copy
+    sub sp, sp, #4
+    mov r0, #4
+.Larm_aligned_frame:
     ldr r2, [sp, #72]       /* exception-mode LR saved by SRS */
     ldr r3, [sp, #76]       /* interrupted CPSR */
+    str r0, [sp, #76]       /* private alignment pad until return */
     cmp r1, #1
     bne 1f
     tst r3, #0x20
@@ -64,6 +85,8 @@ arm_vector .Larm_fiq, 7
     b .Larm_saved_banks
 .Larm_kernel_banks:
     add r0, sp, #80
+    ldr r12, [sp, #76]
+    add r0, r0, r12         /* exact interrupted SVC SP, including pad */
     str r0, [sp, #52]
     str lr, [sp, #56]
 .Larm_saved_banks:
@@ -71,8 +94,6 @@ arm_vector .Larm_fiq, 7
     str r0, [sp, #68]
     mrc p15, 0, r0, c13, c0, 2
     str r0, [sp, #72]
-    mov r0, #0
-    str r0, [sp, #76]
     mrs r0, spsr
     sub sp, sp, #8
     str r0, [sp]
@@ -96,16 +117,21 @@ arm_vector .Larm_fiq, 7
     mcr p15, 0, r0, c13, c0, 2
     ldr r0, [sp, #60]
     ldr r1, [sp, #64]
-    str r0, [sp, #72]
-    str r1, [sp, #76]
+    ldr r2, [sp, #52]
+    str r0, [r2, #-8]
+    str r1, [r2, #-4]
     ldr lr, [sp, #56]
     ldmia sp, {r0-r12}
-    add sp, sp, #72
+    ldr sp, [sp, #52]
+    sub sp, sp, #8
     rfeia sp!
 
 .Larm_return_user_to_kernel:
     /* The prepared user-entry boundary owns the control record above this frame. */
-    ldr r0, [sp, #88]
+    add r2, sp, #88
+    ldr r3, [sp, #84]
+    add r2, r2, r3
+    ldr r0, [r2]
     add r2, sp, #8
     mov r3, #20
 2:
@@ -114,7 +140,9 @@ arm_vector .Larm_fiq, 7
     subs r3, r3, #1
     bne 2b
     ldr r0, [sp, #4]
+    ldr r1, [sp, #84]
     add sp, sp, #88
+    add sp, sp, r1
     ldr r1, [sp, #4]
     msr spsr_cxsf, r1
     ldr r1, [sp, #8]

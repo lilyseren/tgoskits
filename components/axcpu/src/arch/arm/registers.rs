@@ -37,3 +37,6 @@ pub unsafe fn write_tpidrprw(base: usize) {
         core::arch::asm!("mcr p15, 0, {v}, c13, c0, 4",v=in(reg) base,options(nostack));
     }
 }
+
+#[cfg(feature = "fp-simd")]
+pub use super::fp::UserVfpState;

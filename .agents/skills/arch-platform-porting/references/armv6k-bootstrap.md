@@ -336,3 +336,29 @@ Linux v6.6 arch/arm/kernel/signal.h 定义 siginfo128 + ucontext744 +
 目前用户 handler 门禁仍关闭，不能为演示而直接打开：
 VFP记录、备用栈验证、ARM/Thumb入口及坏帧处理需要先完成。
 保持共享队列和进程所有权，不能为ARM复制整个信号子系统。
+
+
+## ARM 用户信号与异常栈对齐接入（2026-12-17）
+
+ARM 后端现在提供 UserVfpState（D0-D15 与 FPSCR/异常字段），经已有运行时
+IRQ-off CPU pin 事务捕获/安装。部分架构的 UserFpState 别名只在已实现的
+ARM/x86 后端提供，不向其他架构伪造空能力。ARM 安装按 Linux 规则清 EX/FP2V、
+置 EN；Linux VFP 信号辅助记录288字节，未实现的高寄存器填零。
+原 TaskContext 仍独占 eager VFP 镜像，原共享任务与调度算法不变。
+
+SA_SIGINFO 选择 rt_sigframe；普通 handler 选择从 ucontext 开始的760字节旧帧，
+分别走 rt_sigreturn(173) / sigreturn(119)。默认返回页提供两个真正的入口，
+不能靠 libc 从 ENOSYS 的119入口顺序落到173。恢复不接受内核私有上下文，
+验证用户模式/中断/指令集位并过滤不可阻塞信号；坏帧强制 SIGSEGV，
+不能先设置跳过信号检查。SS_AUTODISARM 尚未实现，明确返回 Unsupported。
+
+异常可能打断函数序言，使 SVC SP 暂为4字节对齐；不能直接把该指针当作
+align(8) TrapFrame 或调用 AAPCS Rust函数。入口先保存整数寄存器，再按需把
+80字节帧向低地址移动4字节，保留原SP/私有padding。内核返回把RFE对放回
+原SP下方，恢复原始SP；用户返回按padding定位原控制记录。不能强行把被
+打断函数的恢复SP向下对齐，否则会破坏其栈。故障追踪曾见 install_user_address_space
+入口 SP=8045c80c 且根参数为0，完整脚本场景用于验证接入修复。
+
+较大 initramfs 可由 FIRM 打包器放在 kernel BSS 对齐后的同一段中，
+并通过原 FDT linux,initrd-start/end 保留与解析；不得覆盖BSS或Luma暂存区。
+保留旧小包传输路径。真实 3DS 执行、输入与完整桌面仍需分别验证。

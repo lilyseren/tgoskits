@@ -113,3 +113,73 @@ unsafe extern "C" fn restore_raw(_state: *const FpState) {
         "bx lr",
     );
 }
+
+/// Portable register values for the ARM Linux VFP signal ABI (D0-D15).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UserVfpState {
+    /// D0-D15 as architectural doubleword values.
+    pub registers: [u64; 16],
+    /// Floating-point status and control register.
+    pub fpscr: u32,
+    /// Floating-point exception control register; sanitized on installation.
+    pub fpexc: u32,
+    /// First exceptional instruction value.
+    pub fpinst: u32,
+    /// Second exceptional instruction value.
+    pub fpinst2: u32,
+}
+impl UserVfpState {
+    pub(super) fn capture() -> Self {
+        assert!(!super::asm::irqs_enabled());
+        let mut state = Self::default();
+        // SAFETY: IRQ exclusion pins the current eager VFP owner; initialized,
+        // aligned backing covers D0-D15. Clear EX only during the register copy.
+        unsafe {
+            core::arch::asm!(
+                ".fpu vfpv2",
+                "vmrs {exc}, fpexc",
+                "bic {tmp}, {exc}, #0x80000000",
+                "orr {tmp}, {tmp}, #0x40000000",
+                "vmsr fpexc, {tmp}",
+                "vstmia {ptr}, {{d0-d15}}",
+                "vmrs {status}, fpscr",
+                "vmsr fpexc, {exc}",
+                ptr = in(reg) state.registers.as_mut_ptr(),
+                exc = out(reg) state.fpexc,
+                tmp = out(reg) _,
+                status = out(reg) state.fpscr,
+                options(nostack),
+            );
+        }
+        if state.fpexc & (1 << 31) != 0 {
+            // SAFETY: the pinned VFP owner reports a valid exceptional bank.
+            unsafe {
+                core::arch::asm!("mrc p10, 7, {v}, c9, c0, 0",
+                    v = out(reg) state.fpinst, options(nostack));
+                if state.fpexc & (1 << 28) != 0 {
+                    core::arch::asm!("mrc p10, 7, {v}, c10, c0, 0",
+                        v = out(reg) state.fpinst2, options(nostack));
+                }
+            }
+        }
+        state
+    }
+    pub(super) fn install(&self) {
+        assert!(!super::asm::irqs_enabled());
+        // SAFETY: current owner is pinned by IRQ exclusion; exactly sixteen
+        // initialized registers are read. Untrusted exception controls are
+        // sanitized as Linux vfp_restore_user_hwstate does.
+        unsafe {
+            core::arch::asm!(
+                ".fpu vfpv2",
+                "vmsr fpexc, {exc}",
+                "vldmia {ptr}, {{d0-d15}}",
+                "vmsr fpscr, {status}",
+                exc = in(reg) ((self.fpexc | (1 << 30)) & !((1 << 31) | (1 << 28))),
+                ptr = in(reg) self.registers.as_ptr(),
+                status = in(reg) self.fpscr,
+                options(nostack),
+            );
+        }
+    }
+}

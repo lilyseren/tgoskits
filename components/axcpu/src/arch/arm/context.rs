@@ -188,6 +188,25 @@ impl TaskContext {
         );
         child.fp_state.save();
     }
+    /// Captures current hardware values under the runtime's IRQ-off CPU pin.
+    #[cfg(all(feature = "fp-simd", feature = "uspace"))]
+    pub fn capture_user_fp_state(&self) -> super::fp::UserVfpState {
+        assert!(self.task_anchor().is_some());
+        super::fp::UserVfpState::capture()
+    }
+    /// Replaces current hardware and the task-owned eager-switch image.
+    #[cfg(all(feature = "fp-simd", feature = "uspace"))]
+    pub fn replace_user_fp_state(&mut self, state: super::fp::UserVfpState) {
+        assert!(self.task_anchor().is_some());
+        state.install();
+        self.fp_state.save();
+    }
+    /// Restores initial user VFP state at exec.
+    #[cfg(all(feature = "fp-simd", feature = "uspace"))]
+    pub fn reset_user_fp_state(&mut self) {
+        self.fp_state = super::fp::FpState::default();
+        self.fp_state.restore();
+    }
     /// Completes eager FP transfer before runtime publication of the next task.
     pub fn prepare_switch_to(&mut self, _next: &Self) {
         assert!(!super::asm::irqs_enabled());
