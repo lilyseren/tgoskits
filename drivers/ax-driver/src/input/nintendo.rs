@@ -98,6 +98,10 @@ impl Codec {
         self.transfer(&[(reg << 1) | 1], &mut result)?;
         Ok(result[0])
     }
+    fn update_bits(&mut self, reg: u8, mask: u8, value: u8) -> Result<(), InputError> {
+        let old = self.read(reg)?;
+        self.write(reg, (old & !mask) | (value & mask))
+    }
     fn initialize(&mut self) -> Result<(), InputError> {
         self.spi.write(0x18, 7);
         self.spi.write(0x1c, 7);
@@ -115,20 +119,34 @@ impl Codec {
             (0x26, 0xec),
             (0x24, 0x18),
             (0x25, 0x53),
-            (0x26, 0xec),
-            (0x24, 0x18),
-            (0x25, 0x53),
         ] {
             self.write(reg, value)?;
+            axklib::time::busy_wait(core::time::Duration::from_micros(10));
         }
+        // Only the documented writable enable fields are stable readback
+        // predicates. Other bits can change while the ADC is converting.
+        self.update_bits(0x26, 0x80, 0x80)?;
+        self.update_bits(0x24, 0x80, 0)?;
+        self.update_bits(0x25, 0x3c, 0x10)?;
         let control = self.read(0x24)?;
-        if control != 0x18 {
-            log::warn!("3DS CODEC ADC control readback: expected 0x18, got {control:#04x}");
+        let scan = self.read(0x26)?;
+        let mode = self.read(0x25)?;
+        if control & 0x80 != 0 || scan & 0x80 == 0 || mode & 0x3c != 0x10 {
+            log::warn!(
+                "3DS CODEC enable readback: control={control:#04x} scan={scan:#04x} \
+                 mode={mode:#04x}"
+            );
             return Err(InputError::NotAvailable);
         }
         Ok(())
     }
     fn sample(&mut self) -> Result<Option<(i32, i32)>, InputError> {
+        self.page(0x67)?;
+        // No new conversion: keep the last pen state, rather than report a
+        // release or consume a stale/incomplete FIFO image.
+        if self.read(0x26)? & 2 != 0 {
+            return Err(InputError::Again);
+        }
         self.page(0xfb)?;
         let mut raw = [0; 52];
         self.transfer(&[3], &mut raw)?;
@@ -239,6 +257,7 @@ impl NintendoInput {
                         self.down = down;
                     }
                 }
+                Err(InputError::Again) => {}
                 Err(error) => {
                     log::warn!("3DS touch stopped after SPI failure: {error}");
                     self.codec = None;

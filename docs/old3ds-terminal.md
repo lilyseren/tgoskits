@@ -116,3 +116,23 @@ Old3DS ARMv6K 单核配置通过（release，152.51 s）。定向 ax-driver Clip
 45 项通过，第 46 项 sg2002-dwc2 因离线缺 bit-struct 0.3.2 失败，余 16 项
 未执行；该宿主矩阵不覆盖 ARM 专有驱动代码，ARM 代码以目标构建为证。
 本次不重复运行不能模拟 CODEC 的 RealView；没有新增实机通过结论。
+
+
+## v10 实机 0x1c 读回后的修正
+
+用户确认使能 MCLK 后仍报 ADC control expected 0x18, got 0x1c，触摸被禁用。
+此前把整个 0x67:0x24 当成稳定可写配置寄存器进行精确比较是驱动错误。
+现在采用 Linux-3DS touch_enable 的字段协议：0x26 bit7=1、0x24 bit7=0、
+0x25 mask0x3c=0x10，独立读改写并核验这些字段，不根据未承诺的位拒绝设备。
+它仍拒绝全零、全一响应和不匹配的使能字段，没有关闭硬件能力校验。
+初始寄存器序列保留 Linux-3DS 的每次写后 10 us 延时，去掉重复的末尾三次写。
+采样前读取 0x26 bit1；没有新数据时保留此前的触点状态，不产生假的抬笔，
+也不永久禁用 CODEC。SPI 故障仍关闭触摸并保留实体按键。
+
+来源：
+https://github.com/linux-3ds/linux/blob/master/drivers/platform/nintendo3ds/tsc/touch.c
+本次没有从硬件文档确认 bit2 的完整语义，不将它的含义当成修正成立的前提。
+
+
+触摸修正的原 xtask Old3DS ARMv6K release 构建通过；按照用户要求不运行
+不能验证 CODEC 的 QEMU，触摸恢复留待实机确认。
