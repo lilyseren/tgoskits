@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build static ARMv6K musl applications and an original-kernel initramfs."""
+"""Build ARMv6K musl applications and an original-kernel initramfs."""
 import argparse
 from pathlib import Path
 import re
@@ -15,11 +15,23 @@ p.add_argument('--interactive', action='store_true')
 p.add_argument('--nano', type=Path)
 p.add_argument('--neofetch', type=Path)
 p.add_argument('--terminfo', type=Path)
+p.add_argument('--shared-libc', type=Path)
+p.add_argument('--musl-license', type=Path)
+p.add_argument('--dynamic-busybox', type=Path)
 a = p.parse_args()
 if bool(a.busybox) != bool(a.bash):
     p.error("--busybox and --bash must be supplied together")
 if a.interactive and not all([a.busybox, a.nano, a.neofetch, a.terminfo]):
     p.error("interactive mode requires BusyBox, Bash, Nano, Neofetch and terminfo")
+if any([a.shared_libc, a.musl_license, a.dynamic_busybox]):
+    if not all([a.interactive, a.shared_libc, a.musl_license, a.dynamic_busybox]):
+        p.error('dynamic BusyBox requires interactive mode, shared libc and its license')
+    for image in [a.shared_libc, a.dynamic_busybox]:
+        header = image.read_bytes()[:52]
+        if (len(header) != 52 or header[:7] != b'\x7fELF\x01\x01\x01'
+                or int.from_bytes(header[18:20], 'little') != 40
+                or int.from_bytes(header[36:40], 'little') & 0x400):
+            raise ValueError('expected an ARM ELF32 little-endian soft-float image: ' + str(image))
 a.sysroot = a.sysroot.resolve()
 out = root / 'target/user/armv6k-musl'
 out.mkdir(parents=True, exist_ok=True)
@@ -70,6 +82,12 @@ if a.interactive:
         if name not in ['busybox', 'sh', 'bash', 'nano', 'neofetch']:
             entry('bin/'+name, 0o120777, b'busybox')
     file('bin/diagnose', (src/'diagnose.sh').read_bytes())
+    if a.dynamic_busybox:
+        entry('lib', 0o40755)
+        file('lib/libc.so', a.shared_libc.read_bytes())
+        entry('lib/ld-musl-arm.so.1', 0o120777, b'libc.so')
+        file('bin/busybox-dynamic', a.dynamic_busybox.read_bytes())
+        file('usr/share/licenses/musl.txt', a.musl_license.read_bytes(), 0o100644)
     file('bin/nano', a.nano.read_bytes())
     file('bin/neofetch', a.neofetch.read_bytes())
     file('usr/share/licenses/neofetch.txt', a.neofetch.with_name('neofetch-LICENSE.md').read_bytes(), 0o100644)
