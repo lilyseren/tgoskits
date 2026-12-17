@@ -105,3 +105,31 @@ make -j2
 禁用的是 Bash 的 readline 编辑界面，并未禁用脚本、管道、信号或进程功能。
 本批 BusyBox 是无外部解释器的静态 PIE，由其 libc 自行处理重定位；
 不能据此推断已验证独立动态加载器及共享库应用。
+
+## 双屏交互终端
+
+--interactive选择terminal.c作为/init，而不是循环打印PASS的工作负载init。
+它建立原PTY并启动带Readline的GNU Bash，底屏键盘只通过evdev/fb1访问硬件。
+传入--nano、--neofetch、--terminfo以及原--busybox/--bash路径；
+BusyBox二进制旁的include/applet_tables.h用于准确安装已编译的applet链接。
+Neofetch必须保持官方脚本字节不变，旁边提供neofetch-LICENSE.md。
+/usr/bin是指向/bin的链接，使原脚本#!/usr/bin/env bash正常解析。
+TERM=vt100，TERMINFO=/usr/share/terminfo；归档同时包含linux/xterm条目。
+可选/etc/terminal-startup.sh由普通/root/.bashrc读取，默认归档不含此文件。
+
+本次外部用户程序：
+BusyBox1.37.0、Bash5.2.37、Nano8.3、ncurses6.5和Neofetch7.1.0。
+C程序均以-march=armv6k -marm -mfloat-abi=soft静态链接。
+BusyBox禁用SHA1/SHA256硬件加速；Bash启用其自带Readline、不使用自带malloc、
+禁用NLS。ncurses使用--enable-widec --without-shared --with-normal，
+Nano指定目标ncurses include和lib目录，--disable-nls --disable-libmagic。
+源码与大型工具链在仓库外userland目录；不将代理或凭据写进构建产物。
+
+键盘统一使用DejaVu Sans Mono 13px的8x16二值栅格，许可随源码与rootfs提供。
+符号页和三页Fn通过用户程序切换，Ctrl/Shift/Alt为一次性等待组合键。
+Fn第三页或实体Select三次后按X可进行两点触摸校准；校准文件在当前内存根中，
+没有承诺重启持久化。A/Start=Enter，B=Backspace，X=Tab，Y=Esc，
+方向键=光标，L=Ctrl，R=Shift，Select=Fn页面；第三页X特指校准。
+默认快速顶屏，/root/enable-fb0.sh做一次性交接；重启恢复早期默认所有者。
+
+详细分层、失败行为、实机限制与运行证据见docs/old3ds-terminal.md。

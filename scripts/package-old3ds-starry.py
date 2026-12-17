@@ -115,18 +115,28 @@ def main():
     subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(dtb),
                     str(ROOT / 'os/StarryOS/configs/board/old3ds-armv6k.dts')], check=True)
     initrd = args.initrd.read_bytes() if args.initrd else b''
+    initrd_address = INITRD
+    inline_initrd = bool(initrd)
     if args.initrd:
-        if not initrd or INITRD + len(initrd) >= MAILBOX:
-            raise ValueError('initramfs does not fit reserved transport region')
-        for name, value in [('linux,initrd-start', INITRD), ('linux,initrd-end', INITRD + len(initrd))]:
+        if not initrd:
+            raise ValueError('initramfs is empty')
+        if INITRD + len(initrd) >= MAILBOX:
+            # Large userlands follow the kernel BSS in the same FIRM section.
+            # Never place archive bytes inside BSS, which the original head clears.
+            initrd_address = (KERNEL + memsz + 4095) & ~4095
+            if initrd_address + len(initrd) >= SHIM:
+                raise ValueError('initramfs overlaps the ARM11 transport')
+            kernel += bytes(initrd_address - KERNEL - len(kernel)) + initrd
+            inline_initrd = False
+        for name, value in [('linux,initrd-start', initrd_address), ('linux,initrd-end', initrd_address + len(initrd))]:
             subprocess.run(['fdtput', '-t', 'x', str(dtb), '/chosen', name, f'{value:x}'], check=True)
     tree = dtb.read_bytes()
     if len(arm11) > FDT - SHIM or len(tree) > INITRD - FDT:
         raise ValueError('ARM11 shim or FDT exceeds its reservation')
-    transport = bytearray((INITRD - SHIM + len(initrd)) if initrd else (FDT - SHIM + len(tree)))
+    transport = bytearray((INITRD - SHIM + len(initrd)) if inline_initrd else (FDT - SHIM + len(tree)))
     transport[:len(arm11)] = arm11
     transport[FDT - SHIM:FDT - SHIM + len(tree)] = tree
-    if initrd:
+    if inline_initrd:
         transport[INITRD - SHIM:] = initrd
     header = bytearray(512)
     struct.pack_into('<4sIII', header, 0, b'FIRM', 0, SHIM, ARM9)
@@ -144,6 +154,7 @@ def main():
     manifest = dict(sha256=digest(firm), bytes=len(firm), kernel_entry=f'{entry:#x}',
                     kernel_elf_sha256=digest(args.elf.read_bytes()),
                     initramfs_sha256=digest(initrd) if initrd else None,
+                    initramfs_paddr=f'{initrd_address:#x}' if initrd else None,
                     sections=sections, hardware_confirmed=False)
     args.output.with_suffix('.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'{args.output}: {len(firm)} bytes; SHA-256 {manifest["sha256"]}')

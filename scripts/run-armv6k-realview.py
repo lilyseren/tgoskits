@@ -18,6 +18,8 @@ p.add_argument('--board', choices=['realview-eb', 'realview-eb-mpcore'], default
 p.add_argument('--elf', type=Path, default=root / 'target/armv6k-none-eabi/release/starryos')
 p.add_argument('--workdir', type=Path, default=root / 'target/qemu-armv6k-realview')
 p.add_argument('--uart-log', type=Path)
+p.add_argument('--serial-socket', type=Path, help='Interactive UART socket, also recorded in uart.log')
+p.add_argument('--manual-fbcon', action='store_true', help='Keep early screen output until explicit fbcon binding')
 p.add_argument('--initrd', type=Path)
 p.add_argument('--ram-framebuffer', action='store_true', help='Model retained Luma scanout in reserved RealView RAM, with no UART console')
 p.add_argument('--framebuffer-io', action='store_true', help='Exclude synthetic scanout from FDT RAM to exercise the retained framebuffer I/O mapping path')
@@ -42,7 +44,7 @@ if pidfile.exists():
     if cmd and cmd[0]:
         if not a.restart:
             raise SystemExit(f'QEMU PID {pid} exists; use --restart for this owned instance')
-        if not cmd[0].endswith(b'qemu-system-arm') or f'file:{uart}'.encode() not in cmd:
+        if not cmd[0].endswith(b'qemu-system-arm') or not any(f'file:{uart}'.encode() in arg or f'logfile={uart}'.encode() in arg for arg in cmd):
             raise SystemExit('Refusing to stop a process that does not own this UART log')
         os.kill(pid, signal.SIGTERM)
         for _ in range(30):
@@ -96,7 +98,10 @@ if a.ram_framebuffer:
     fdt_set('/chosen', 'bootargs', ['init=/init'], 's')
     subprocess.run(['fdtput', '-d', tree, '/chosen', 'stdout-path'], check=True)
     fdt_set('/uart@10009000', 'status', ['disabled'], 's')
-    (work / 'mailbox.bin').write_bytes(struct.pack('<8I', 0x33445352, 0x5000000, 0x5000000, 0, 0x5000000, 0x5000000, 0, 0))
+    (work / 'mailbox.bin').write_bytes(struct.pack('<8I', 0x33445352, 0x5000000, 0x5000000, 0x5050000, 0x5000000, 0x5000000, 0x5050000, 0))
+if a.manual_fbcon:
+    subprocess.run(['fdtput', '-t', 's', str(work/'board.dtb'), '/chosen', 'bootargs',
+                    'init=/init fbcon=manual'], check=True)
 initrd_address = 0x06000000
 if a.initrd:
     a.initrd = a.initrd.resolve()
@@ -114,6 +119,13 @@ if uart.exists() and uart.stat().st_size:
         i += 1
     uart.rename(work / f'previous-uart-{i}.log')
 args = ['qemu-system-arm', '-M', a.board, '-cpu', 'arm11mpcore', '-smp', '1', '-m', '128M', '-display', 'none', '-serial', f'file:{uart}', '-monitor', f'unix:{work}/monitor.sock,server=on,wait=off', '-audiodev', 'none,id=none', '-global', 'pl041.audiodev=none', '-nic', 'none', '-no-reboot', '-no-shutdown', '-device', f'loader,file={work}/starry.bin,addr={load:#x},force-raw=on', '-device', f'loader,file={work}/board.dtb,addr=0x10000,force-raw=on', '-device', f'loader,file={work}/handoff.elf,cpu-num=0']
+if a.serial_socket:
+    socket = a.serial_socket.resolve()
+    if socket.exists():
+        raise SystemExit(f'Serial socket already exists: {socket}')
+    index = args.index('-serial')
+    args[index:index+2] = ['-chardev', f'socket,id=terminal,path={socket},server=on,wait=off,logfile={uart}',
+                           '-serial', 'chardev:terminal']
 if a.ram_framebuffer:
     args += ['-device', f'loader,file={work}/mailbox.bin,addr=0x4ff0000,force-raw=on']
 if a.initrd:

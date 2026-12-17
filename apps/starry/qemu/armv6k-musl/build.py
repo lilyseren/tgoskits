@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build a normal static ARMv6K musl program and its original-kernel root archive."""
+"""Build static ARMv6K musl applications and an original-kernel initramfs."""
 import argparse
 from pathlib import Path
+import re
 import subprocess
 
 src = Path(__file__).resolve().parent
@@ -10,23 +11,34 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--sysroot', type=Path, required=True)
 p.add_argument('--busybox', type=Path)
 p.add_argument('--bash', type=Path)
+p.add_argument('--interactive', action='store_true')
+p.add_argument('--nano', type=Path)
+p.add_argument('--neofetch', type=Path)
+p.add_argument('--terminfo', type=Path)
 a = p.parse_args()
 if bool(a.busybox) != bool(a.bash):
     p.error("--busybox and --bash must be supplied together")
+if a.interactive and not all([a.busybox, a.nano, a.neofetch, a.terminfo]):
+    p.error("interactive mode requires BusyBox, Bash, Nano, Neofetch and terminfo")
 a.sysroot = a.sysroot.resolve()
 out = root / 'target/user/armv6k-musl'
 out.mkdir(parents=True, exist_ok=True)
 lib = a.sysroot / 'lib'
 libgcc = subprocess.check_output(['arm-none-eabi-gcc', '-print-libgcc-file-name'], text=True).strip()
-subprocess.run(['clang', '--target=arm-linux-musleabi', '-march=armv6k', '-marm', '-mfloat-abi=soft',
-    *(['-DWITH_SHELLS'] if a.busybox else []), '-O2', '-fno-pie', '-nostdinc', '-isystem', str(a.sysroot / 'include'),
-    '-c', str(src / 'init.c'), '-o', str(out / 'init.o')], check=True)
+subprocess.run(['clang', '--target=arm-linux-musleabi', '-march=armv6k', '-marm',
+    '-mfloat-abi=soft', *(['-DWITH_SHELLS'] if a.busybox else []), '-O2', '-Wall',
+    '-Wextra', '-Werror', '-fno-pie', '-nostdinc', '-isystem', str(a.sysroot / 'include'),
+    '-c', str(src / ('terminal.c' if a.interactive else 'init.c')), '-o', str(out / 'init.o')], check=True)
 subprocess.run(['clang', '--target=arm-linux-musleabi', '-fuse-ld=lld', '-nostdlib', '-static',
     '-Wl,--image-base=0x10000', '-Wl,-z,max-page-size=4096', '-Wl,--build-id=none',
     str(lib/'crt1.o'), str(lib/'crti.o'), str(out/'init.o'), '-L'+str(lib),
-    '-Wl,--start-group', '-lc', libgcc, '-Wl,--end-group', str(lib/'crtn.o'), '-o', str(out/'init')], check=True)
+    '-Wl,--start-group', '-lc', libgcc, '-Wl,--end-group', str(lib/'crtn.o'),
+    '-o', str(out/'init')], check=True)
 archive = bytearray()
-def entry(name, mode, data, ino):
+ino = 0
+def entry(name, mode, data=b''):
+    global ino
+    ino += 1
     name = name.encode() + b'\0'
     fields = [ino, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name), 0]
     archive.extend(b'070701' + b''.join(f'{v:08x}'.encode() for v in fields))
@@ -34,18 +46,51 @@ def entry(name, mode, data, ino):
     archive.extend(b'\0' * (-len(archive) % 4))
     archive.extend(data)
     archive.extend(b'\0' * (-len(archive) % 4))
-entry('init', 0o100755, (out/'init').read_bytes(), 1)
-entry('bin', 0o40755, b'', 2)
-entry('bin/hello', 0o100755, (out/'init').read_bytes(), 3)
+def file(name, data, mode=0o100755):
+    entry(name, mode, data)
+entry('init', 0o100755, (out/'init').read_bytes())
+for name in ['bin', 'etc', 'root', 'usr', 'usr/share',
+             'usr/share/terminfo', 'usr/share/licenses']:
+    entry(name, 0o40755)
+entry('usr/bin', 0o120777, b'../bin')
+if not a.interactive:
+    file('bin/hello', (out/'init').read_bytes())
 if a.busybox:
-    entry('bin/busybox', 0o100755, a.busybox.read_bytes(), 5)
-    entry('bin/sh', 0o120777, b'busybox', 6)
-    entry('etc', 0o40755, b'', 7)
-    entry('root', 0o40755, b'', 8)
-    entry('etc/shell-milestone.sh', 0o100755, (src/'shell-milestone.sh').read_bytes(), 9)
+    file('bin/busybox', a.busybox.read_bytes())
+    entry('bin/sh', 0o120777, b'busybox')
+    file('etc/shell-milestone.sh', (src/'shell-milestone.sh').read_bytes())
 if a.bash:
-    entry('bin/bash', 0o100755, a.bash.read_bytes(), 10)
-entry('TRAILER!!!', 0, b'', 4)
+    file('bin/bash', a.bash.read_bytes())
+if a.interactive:
+    header = a.busybox.parent/'include/applet_tables.h'
+    applets = re.findall(r'^"([^"]+)" "\\0"', header.read_text(), re.M)
+    if not applets:
+        raise ValueError("BusyBox generated applet list is required")
+    for name in applets:
+        if name not in ['busybox', 'sh', 'bash', 'nano', 'neofetch']:
+            entry('bin/'+name, 0o120777, b'busybox')
+    file('bin/nano', a.nano.read_bytes())
+    file('bin/neofetch', a.neofetch.read_bytes())
+    file('usr/share/licenses/neofetch.txt', a.neofetch.with_name('neofetch-LICENSE.md').read_bytes(), 0o100644)
+    for terminal in ['vt100', 'linux', 'xterm']:
+        relative = Path(terminal[0])/terminal
+        entry('usr/share/terminfo/'+terminal[0], 0o40755)
+        file('usr/share/terminfo/'+str(relative), (a.terminfo/relative).read_bytes(), 0o100644)
+    file('etc/os-release', b'NAME="StarryOS"\nID=starryos\nPRETTY_NAME="StarryOS ARM32"\n', 0o100644)
+    file('etc/passwd', b'root:x:0:0:root:/root:/bin/bash\n', 0o100644)
+    file('etc/group', b'root:x:0:\n', 0o100644)
+    file('root/.bashrc', b'export PS1="starry:\\w# "\nexport TERM=vt100\nexport TERMINFO=/usr/share/terminfo\n'
+        b'export LC_ALL=C\nprintf "\\nTry: neofetch --off, nano /tmp/note, ls, ps, free\\n"\n'
+        b'printf "Screen: ./enable-fb0.sh (one-way until reboot)\\n"\n'
+        b'if [ -f /etc/terminal-startup.sh ]; then . /etc/terminal-startup.sh; fi\n', 0o100644)
+    file('root/enable-fb0.sh', b'#!/bin/sh\nset -e\nprintf "1\\n" > /sys/class/vtconsole/vtcon1/bind\n')
+    file('bin/enable-fb0', b'#!/bin/sh\nexec /root/enable-fb0.sh\n')
+    file('usr/share/licenses/keyboard-font.txt', (src/'keyboard-font-LICENSE.txt').read_bytes(), 0o100644)
+    for name, license_file in [('busybox',a.busybox.parent/'LICENSE'),
+                               ('bash',a.bash.parent/'COPYING'),
+                               ('nano',a.nano.parent.parent/'COPYING')]:
+        file('usr/share/licenses/'+name+'.txt', license_file.read_bytes(), 0o100644)
+entry('TRAILER!!!', 0)
 archive.extend(b'\0' * (-len(archive) % 512))
 (out/'initramfs.cpio').write_bytes(archive)
 print(out/'initramfs.cpio')
