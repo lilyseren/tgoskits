@@ -12,7 +12,8 @@ pub fn vector_base() -> crate::VirtAddr {
 /// Selects the low-vector runtime entry after its page alias is installed.
 ///
 /// # Safety
-/// Run in SVC mode with IRQ/FIQ masked, translation active and the data cache disabled.
+/// Run in SVC mode with IRQ/FIQ masked and translation active. Cached tables
+/// must follow this backend's publication protocol.
 /// The platform must retain the vector page alias at VA 0, mapped kernel entry
 /// code and a live aligned SVC stack, and install the runtime hooks before any
 /// exception can require them. User entry additionally retains its run boundary.
@@ -104,8 +105,8 @@ pub unsafe fn init_boot_trap() {
 /// # Safety
 /// The boot owner runs privileged with IRQ/FIQ masked and valid translation.
 /// Executable memory uses Normal cacheable attributes, published instruction
-/// bytes, and retained mappings. D-cache must remain disabled until DMA and
-/// page-table cache maintenance are implemented. No secondary CPU is running.
+/// bytes, and retained mappings. Enable this before D-cache; the data-cache
+/// entry has a separate maintenance contract. No secondary CPU is running.
 pub unsafe fn enable_instruction_cache() {
     assert_eq!(super::registers::read_cpsr() & 0xdf, 0xd3);
     super::asm::flush_icache_all();
@@ -117,9 +118,44 @@ pub unsafe fn enable_instruction_cache() {
             control & 1 != 0,
             "instruction cache requires translated mappings"
         );
-        assert_eq!(control & 4, 0, "ARM32 cached DMA is not implemented");
+        assert_eq!(control & 4, 0, "enable instruction cache before data cache");
         control |= 1 << 12;
         core::arch::asm!("mcr p15, 0, {v}, c1, c0, 0", v=in(reg) control, options(nostack));
     }
     super::barrier::instruction_sync();
+}
+
+/// Enables MP11's PIPT data cache after the final mappings are retained.
+/// Returns false for CPUs whose data-cache behavior is not supported here.
+///
+/// # Safety
+/// The sole boot CPU must own the IRQ/FIQ-masked translated boundary, with
+/// D-cache disabled and no device owning RAM cache lines. RAM mappings must
+/// use consistent Normal attributes; MMIO/scanout must be Device or Normal-NC.
+/// All later root/TLB/PTE publication and DMA handoffs must use the corresponding
+/// cache maintenance implemented by this backend. No secondary may be running.
+/// External/outer caches must remain disabled; this backend maintains L1 only.
+pub unsafe fn enable_data_cache() -> bool {
+    assert_eq!(super::registers::read_cpsr() & 0xdf, 0xd3);
+    if !super::asm::mp11_physically_tagged_icache() {
+        return false;
+    }
+    let mut control: u32;
+    // SAFETY: the caller owns cold L1D and every mapping at this boot boundary.
+    // With SCTLR.C clear, no current CPU write is dirty in L1D; stale firmware
+    // lines may therefore be discarded before enabling the cache.
+    unsafe {
+        core::arch::asm!("mrc p15, 0, {v}, c1, c0, 0", v=out(reg) control, options(nostack));
+        assert_eq!(control & 4, 0, "data cache must be cold at enable boundary");
+        assert!(control & 1 != 0, "data cache requires active translation");
+        core::arch::asm!("mcr p15, 0, {zero}, c7, c6, 0", zero=in(reg) 0u32, options(nostack));
+    }
+    super::barrier::data_sync_system();
+    control |= 4;
+    // SAFETY: final RAM/MMIO attributes and future maintenance are caller-owned.
+    unsafe {
+        core::arch::asm!("mcr p15, 0, {v}, c1, c0, 0", v=in(reg) control, options(nostack));
+    }
+    super::barrier::instruction_sync();
+    true
 }

@@ -17,8 +17,7 @@ pub fn instruction_sync() {
     }
 }
 
-/// Publishes table stores in the bootstrap backend's uncached address space.
-/// Cached page-table aliases must be cleaned by their owner before publication.
+/// Publishes table stores before MP11's uncached hardware table walks.
 pub fn synchronize_page_table_writes() {
-    data_sync_system();
+    super::cache::publish_page_tables();
 }

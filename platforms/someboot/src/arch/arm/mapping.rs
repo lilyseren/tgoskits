@@ -332,8 +332,15 @@ pub(super) fn finish() -> ! {
 fn final_entry() -> ! {
     // SAFETY: the sole boot CPU owns the IRQ/FIQ-masked translated boundary;
     // the final root retains Normal cacheable executable image/vector mappings.
-    // SCTLR.C remains clear, so DMA and page-table data still bypass D-cache.
     unsafe { ax_cpu::boot::enable_instruction_cache() };
     super::trap::setup();
+    // SAFETY: the final single-CPU RAM/Device/NC mappings are retained. This
+    // backend now publishes dirty tables before root/TLB changes and services
+    // every DMA handoff through the existing platform cache capabilities. The
+    // direct-boot ABI requires any external/outer cache to remain disabled.
+    let cached = unsafe { ax_cpu::boot::enable_data_cache() };
+    if !cached {
+        log::warn!("ARM32 data cache unsupported for this CPU; instruction cache only");
+    }
     crate::prime_entry()
 }

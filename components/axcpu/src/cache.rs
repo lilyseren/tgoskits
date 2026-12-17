@@ -71,6 +71,11 @@ impl CacheRange {
     pub const fn start(self) -> crate::VirtAddr {
         crate::VirtAddr::from_usize(self.0.start)
     }
+    /// Returns the inclusive bound for architecture-internal edge-line maintenance.
+    #[cfg(target_arch = "arm")]
+    pub(crate) const fn last_byte(self) -> Option<usize> {
+        self.0.last
+    }
     /// Reports a zero-length request.
     pub const fn is_empty(self) -> bool {
         self.0.last.is_none()

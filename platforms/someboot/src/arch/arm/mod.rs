@@ -135,15 +135,35 @@ impl ArchTrait for Arch {
     fn systimer_tick() -> usize {
         clock::ticks() as usize
     }
-    fn dcache_range(_op: crate::DCacheOp, _addr: usize, _size: usize) {
-        // SCTLR.C remains disabled even when SCTLR.I caches instructions.
-        // Refuse data caching rather than fake DMA/page-table maintenance.
-        let control: u32;
+    fn dcache_range(op: crate::DCacheOp, addr: usize, size: usize) {
+        if !ax_cpu::cache::data_cache_enabled() {
+            ax_cpu::barrier::data_sync_system();
+            return;
+        }
+        let range = ax_cpu::cache::CacheRange::new(ax_cpu::VirtAddr::from_usize(addr), size)
+            .expect("owned DMA cache range must not wrap");
+        // SAFETY: the original DMA/memory capabilities retain these mapped
+        // kernel lines and their CPU/device ownership across cache handoff.
+        // Partial boundary lines are serialized by the same buffer owner.
         unsafe {
-            core::arch::asm!("mrc p15, 0, {c}, c1, c0, 0", c=out(reg) control, options(nostack))
-        };
-        assert_eq!(control & 4, 0, "ARM32 cached DMA is not implemented");
+            match op {
+                crate::DCacheOp::Clean => ax_cpu::cache::clean_dcache_range_to_pou(range),
+                crate::DCacheOp::Invalidate => ax_cpu::cache::invalidate_dcache_range(range),
+                crate::DCacheOp::CleanInvalidate => {
+                    ax_cpu::cache::clean_invalidate_dcache_range(range)
+                }
+            }
+        }
+    }
+    fn dma_coherent_before_unmap_uncached(addr: usize, size: usize) {
+        // The NC mapping still exists here, so MVA maintenance can translate
+        // to the PIPT cache's physical lines before the alias is withdrawn.
         ax_cpu::barrier::data_sync_system();
+        Self::dcache_range(crate::DCacheOp::Invalidate, addr, size);
+    }
+    fn dma_coherent_after_mapping_update() {
+        ax_cpu::barrier::synchronize_page_table_writes();
+        ax_cpu::barrier::instruction_sync();
     }
 }
 impl SystimerArch for Arch {

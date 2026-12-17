@@ -392,3 +392,20 @@ prepare_executable_mapping、sync_modified_text 继续执行此原有协议，�
 为了性能删除它们。D-cache 仍关闭，不因本改动开放缓存 DMA。
 依据 ARM DDI0360F MP11 memory-system / memory-access-sequence。
 QEMU 不模拟实际缓存延迟，运行通过只证明功能接入，速度要由实机确认。
+
+
+### MP11 数据缓存接入（2026-12-17，实机待确认）
+
+在最终页表、栈、向量保留且 IRQ/FIQ 屏蔽时，对 MIDR 0x41/0xb02 的
+MP11 开启 L1D；未知 CPU 明确保留 I-cache-only。direct-boot 要求 outer
+cache 保持关闭，本后端没有外部缓存维护或 SMP/SCU 能力。MMIO/显存仍使用
+Device/Normal-NC，不能只打开 SCTLR.C 而省略页表和 DMA 协议。
+TTBR 写入、TLB 更新与页表发布前 clean 整个 L1D + DSB，不 invalidate
+活跃数据；DMA 复用原平台 range/coherent-alias hooks，完整行 invalidate，
+非完整边界行 clean+invalidate，维护时保留映射和 cache-line 所有权。
+设计和硬件依据见 docs/design/armv6k-data-cache.md。
+
+v13 实机自动计数为 262 次调度定时服务/秒，不能据此前手动间隔宣称中断风暴。
+自动 trace 采集出现前台不退出但 ^C 能回显的问题；v14 diagnose 改为单进程
+读取原 /proc 计数、状态和 CPU 计账，不开启 trace。采样之外不增加工作线程。
+此补丁仅构建/静态检查，真实性能和完整缓存正确性仍须实机确认。

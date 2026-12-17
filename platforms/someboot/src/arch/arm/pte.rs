@@ -21,8 +21,8 @@ impl PageTableEntry for Entry {
             MappingFlags::DEVICE,
             matches!(config.mem_attr, MemAttributes::Device),
         );
-        // Instruction caching follows executable Normal mappings. Data caching
-        // remains disabled in SCTLR, including for cacheable Normal RAM.
+        // Ordinary RAM is cacheable; MMIO and retained scanout explicitly use
+        // Device or Normal-NC attributes even after the CPU enables its L1D.
         flags.set(
             MappingFlags::UNCACHED,
             matches!(config.mem_attr, MemAttributes::Uncached),

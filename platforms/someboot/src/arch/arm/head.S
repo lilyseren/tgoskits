@@ -7,6 +7,7 @@
 .type _head,%function
 /* Linux ARM entry ABI: r2 is a retained FDT physical address.
  * Fixed physical placement, SVC, little endian, MMU/I/D caches off, one CPU.
+ * Any external/outer cache must remain disabled; this backend maintains L1 only.
  * No Rust, TLS, stack protector or absolute linked pointer before translation.
  */
 _head:

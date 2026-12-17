@@ -70,12 +70,14 @@ pub fn read_user_page_table() -> PhysAddr {
 /// Installs TTBR0 without invalidating the TLB.
 ///
 /// # Safety
-/// Execute in privileged mode with IRQs disabled, TTBCR.N=0 and the data cache disabled.
+/// Execute in privileged mode with IRQs disabled and TTBCR.N=0. If D-cache is enabled,
+/// the CPU must be MP11 and every hardware table walker must follow this backend's
+/// page-table publication protocol.
 /// The root must be 16 KiB aligned and alive, and retain all active code, stack,
 /// vectors and data mappings. The caller must invalidate stale translations.
 pub unsafe fn write_kernel_page_table(root: PhysAddr) {
     assert_eq!(root.as_usize() & 0x3fff, 0);
-    data_sync_system();
+    super::cache::publish_page_tables();
     // SAFETY: the caller retains both address spaces and owns the local TTBR bank.
     unsafe {
         asm!("mcr p15, 0, {root}, c2, c0, 0", root = in(reg) root.as_usize(), options(nostack));
@@ -94,7 +96,7 @@ pub unsafe fn write_user_page_table(root: PhysAddr) {
 }
 /// Returns whether this CPU has the MP11 physically tagged instruction cache.
 /// Unknown ARMv6K implementations retain the conservative invalidation path.
-fn mp11_physically_tagged_icache() -> bool {
+pub(crate) fn mp11_physically_tagged_icache() -> bool {
     let midr: u32;
     // SAFETY: privileged MIDR reads neither modify CPU state nor access memory.
     unsafe {
@@ -110,7 +112,7 @@ fn mp11_physically_tagged_icache() -> bool {
 /// CPU implementations keep the bootstrap full instruction invalidation.
 /// No remote CPU is covered.
 pub fn flush_tlb(_vaddr: Option<VirtAddr>) {
-    data_sync_system();
+    super::cache::publish_page_tables();
     // SAFETY: these operations invalidate only local CPU translation state.
     unsafe {
         asm!("mcr p15, 0, {zero}, c8, c7, 0", zero = in(reg) 0u32, options(nostack));
@@ -143,7 +145,8 @@ pub fn update_mmu_cache(address: VirtAddr) {
 /// Nonzero software tags cannot avoid the full-flush path on this backend.
 ///
 /// # Safety
-/// The caller owns the CPU with IRQs off, TTBCR.N=0 and the data cache disabled. The root
+/// The caller owns the CPU with IRQs off and TTBCR.N=0. Cached tables must follow
+/// this backend's MP11 publication protocol. The root
 /// is live and 16 KiB aligned and retains the active kernel, vectors, stack and
 /// context mappings for the activation lease. Other CPUs are not affected.
 #[cfg(feature = "uspace")]
