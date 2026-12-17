@@ -106,6 +106,8 @@ arm_vector .Larm_fiq, 7
     .endif
     add r0, sp, #8
     bl __axcpu_arm_kernel_trap
+    /* Keep frame restoration indivisible even if a callback changed CPSR.I. */
+    cpsid if
 
     /* RFE restores CPSR without destroying the interrupted SVC SPSR. */
     ldr r0, [sp]
@@ -124,6 +126,8 @@ arm_vector .Larm_fiq, 7
     ldmia sp, {r0-r12}
     ldr sp, [sp, #52]
     sub sp, sp, #8
+    /* Do not inherit reservations established by exception-handler atomics. */
+    clrex
     rfeia sp!
 
 .Larm_return_user_to_kernel:
@@ -150,6 +154,8 @@ arm_vector .Larm_fiq, 7
     ldr r1, [sp, #12]
     mcr p15, 0, r1, c13, c0, 2
     add sp, sp, #20
+    /* This path also returns across an exception execution boundary. */
+    clrex
     pop {r4-r11, pc}
 
 .global __axcpu_arm_enter_user

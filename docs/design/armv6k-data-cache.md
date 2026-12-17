@@ -108,3 +108,28 @@ ls也正常；该证据不覆盖其他动态程序或完整Linux ABI。
 
 v19验证：原xtask ARMv6K release构建通过，ax-cpu/ax-mm的xtask Clippy
 45项全部通过；cargo fmt及diff --check通过。未运行QEMU；实机启动修复待确认。
+
+## v20 异常返回独占状态隔离（实机待确认）
+
+用户三次v19冷启动分别停在设备探测日志中途、网络初始化后、主CPU初始化完成后。
+原bootstrap在这些位置之前已启用IRQ和调度；v19没有解决启动卡死。
+ARM异常入口清除独占监视器，但处理程序的原子操作可能重新建立预约。
+内核RFE与用户异常返回内核的出口均补CLREX，避免处理程序独占状态泄漏；
+Rust内核trap回调之后屏蔽IRQ/FIQ再恢复现场。保留原调度和设备处理算法。
+这是独占状态边界修正，尚未证明它是全部卡死的根因；不宣称完整缓存正确性。
+
+独立核对：Linux v6.6 arch/arm/kernel/entry-header.S 的svc_exit也在恢复寄存器前
+清除独占监视器（其STREX方案用于兼容另一个CPU的勘误；这里保留ARMv6K CLREX）。
+https://github.com/torvalds/linux/blob/v6.6/arch/arm/kernel/entry-header.S
+未复制Linux汇编代码。此次无Rust源码变更，cargo fmt已执行，未引入额外格式差异。
+
+失效交错：任务LDREX读取X旧值；IRQ入口CLREX；IRQ更新X并在后续原子读取中
+再次对X建立独占预约；返回不清理；任务用旧值计算后STREX可能借用IRQ留下的
+预约而成功。出口CLREX使该STREX失败并按原原子循环重试。共享对象仍由原
+原子实现管理，不增加软件锁、不改变Acquire/Release规则。这里证明机制缺口，
+未证明实机一定执行过此特定交错；编译/静态检查不代替板端证据。
+
+v20验证：原xtask ARMv6K release构建通过（250.57秒），ax-cpu的xtask Clippy
+43项通过；git diff --check通过。未运行QEMU，实机启动结果待用户确认。
+FIRM SHA-256: 697B627A5E4E30CA1E65720FE8EB345559CD685B2123067DBFD3D9D284A9F7F2
+后续顺序：启动稳定性、SD/持久化rootfs、Weston、无线网卡。

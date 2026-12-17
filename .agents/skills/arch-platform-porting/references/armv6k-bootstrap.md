@@ -420,3 +420,6 @@ DSB/IRQ排除/clean/DSB后恢复IRQ。保留原失效范围、回收和共享调
 用old3ds-armv6k-bootlog.toml开启原Info启动日志定位真实阶段，不把最后一条
 No network/No Vsock提示当作网络故障。v14/v18后续实机有启动停顿，早前速度
 恢复不等于启动稳定性通过；参见docs/design/armv6k-data-cache.md。
+
+ARM异常出口也须CLREX：仅入口清理不能排除处理程序重新建立的独占预约。
+恢复现场前保证IRQ/FIQ屏蔽。v19三次冷启动仍卡死，v20此修正需实机确认。
