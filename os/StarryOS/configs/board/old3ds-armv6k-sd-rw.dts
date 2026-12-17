@@ -1,0 +1,7 @@
+/* Optional writable SD policy; the normal board DTS remains read-only. */
+/include/ "old3ds-armv6k.dts"
+/ {
+    mmc@10100000 {
+        /delete-property/ read-only;
+    };
+};

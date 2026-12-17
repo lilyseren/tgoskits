@@ -79,3 +79,27 @@ v21 FIRM: 613302C1FC428AC7BD5FEFF891538ECC47AA6E0521926CA6833EA7008B8C8660
 v20随机冷启动修复同样未实机确认。默认FAT32不格式化、不缩容，rootfs先使用镜像。
 设备节点的原始read/write当前仍是上游PhysicalBlock的EIO边界，不能用dd/blkid
 读取块节点判定本驱动失败；原mount入口直接通过卷租约读取并挂载。
+
+## v22 rootfs 交互环境与写入策略
+
+新增rootfs-shell.sh通过原chroot系统调用进入已挂载镜像，复用原/dev、/proc、
+/sys、/sdcard，镜像内/tmp用tmpfs。退出回到原终端，不替换PID 1，不删除initramfs。
+绑定挂载作为显式准备状态保留，可重复进入；失败或退出后用unmount-rootfs.sh
+按顺序卸载，先sync，不强制/懒卸载，busy和flush错误直接返回。
+脚本限制根路径在/mnt下并检查已挂载及/bin/bash，防止误把原根当目标。
+BusyBox已编入mountpoint、chroot、mount、umount、sync，ARM32 chroot分派原本已存在。
+没有改动系统调用语义或共享内核。
+
+可选old3ds-armv6k-sd-rw.dts只删除控制器read-only属性，复用同一内核和原队列。
+两种FIRM均不自动挂载或写文件；正常DTS及RO交付仍保留只读。后续在RW策略下
+可显式./mount-sd.sh /dev/mmcblk0p1 rw，./mount-rootfs.sh /sdcard/starryos/rootfs.img rw，
+再./rootfs-shell.sh。实际持久化、sync、卸载及重启后保留文件仍须板端确认。
+RW镜像更新作用于新建rootfs.img；不提供格式化、缩容或覆盖现有文件的命令。
+
+v22验证：shell语法检查通过，BusyBox生成表确认包含所需五个applet；DTС编译并
+检查可写DTB仅移除read-only，原资源属性保留。复用v21已构建的kernel ELF，
+只重建用户态归档与FIRM，不重复内核/QEMU构建。新镜像e2fsck只读检查通过。
+RO FIRM: 26A931C56E829FE57B67393000C74E0F973795CE27C08567CC05053F805D3768
+RW FIRM: CC8C2732185585C7A62427CE0B3170D740B341AE0406B3B5F10E5E3DC1775353
+IMG: 715302FA5D2DFAEC6CDC7D1256D863FC3E68FCFB8845D2C0B9A00F2ADCF641E1
+以上均未实机验证；可写候选不等于已证明SD写入正确或持久化可用。
