@@ -1,0 +1,13 @@
+# Old 3DS FIRM direct-boot configuration; physical startup requires board confirmation.
+target = "armv6k-none-eabi"
+max_cpu_num = 1
+features = ["ax-runtime/display"]
+log = "Info"
+
+[env]
+SOMEBOOT_ARM_KERNEL_LOAD_PADDR = "0x21000000"
+SOMEBOOT_ARM_KERNEL_LOAD_VADDR = "0xc0000000"
+
+[runtime]
+task_stack_size = 65536
+scheduler_tick_ms = 10

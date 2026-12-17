@@ -32,13 +32,24 @@ pub(crate) fn publish_page_tables() {
             super::asm::mp11_physically_tagged_icache(),
             "unsupported cached ARM CPU"
         );
-        // SAFETY: MP11 supports clean-entire-L1D. This writes back dirty lines;
-        // it does not invalidate live CPU data or change any mapping.
+        // Whole-cache operations restart if interrupted (DDI0360F, 3.4.15).
+        // Finish this local publication before a timer can enter another one.
+        let restore_irqs = super::asm::irqs_enabled();
+        super::asm::disable_irqs();
+        super::barrier::data_sync_system();
+        // SAFETY: MP11 supports clean-entire-L1D. IRQ exclusion prevents
+        // restart/reentry; FIQ remains masked by this single-CPU backend.
+        // Cleaning preserves live data and does not change any mapping.
         unsafe {
             core::arch::asm!("mcr p15, 0, {zero}, c7, c10, 0", zero=in(reg) 0u32, options(nostack));
         }
+        super::barrier::data_sync_system();
+        if restore_irqs {
+            super::asm::enable_irqs();
+        }
+    } else {
+        super::barrier::data_sync_system();
     }
-    super::barrier::data_sync_system();
 }
 
 /// Writes back dirty data and invalidates all lines intersecting an owned range.

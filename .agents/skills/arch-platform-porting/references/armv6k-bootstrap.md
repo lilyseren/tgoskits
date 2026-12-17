@@ -409,3 +409,14 @@ v13 实机自动计数为 262 次调度定时服务/秒，不能据此前手动�
 自动 trace 采集出现前台不退出但 ^C 能回显的问题；v14 diagnose 改为单进程
 读取原 /proc 计数、状态和 CPU 计账，不开启 trace。采样之外不增加工作线程。
 此补丁仅构建/静态检查，真实性能和完整缓存正确性仍须实机确认。
+
+
+### v19 页表发布边界（实机待确认）
+
+新VA映射可能使用flush=false且得到空TLB gather；uncached ARM walker仍需要
+PTE写回。原ax-mm gather完成边界必须调用现有synchronize_page_table_writes，
+不能只依赖TLBI或根切换。MP11整cache clean可能被IRQ中断重启，发布阶段
+DSB/IRQ排除/clean/DSB后恢复IRQ。保留原失效范围、回收和共享调度器。
+用old3ds-armv6k-bootlog.toml开启原Info启动日志定位真实阶段，不把最后一条
+No network/No Vsock提示当作网络故障。v14/v18后续实机有启动停顿，早前速度
+恢复不等于启动稳定性通过；参见docs/design/armv6k-data-cache.md。

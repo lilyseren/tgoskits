@@ -78,3 +78,33 @@ https://github.com/torvalds/linux/blob/v6.6/arch/arm/mm/cache-v6.S
 
 用户后续实机确认：v14 的 `sleep 30` 可以由 Ctrl+C 立即中断并返回提示符。
 该证据覆盖普通前台中断，不证明此前 trace 采集停顿的根因已修复。
+
+
+## 后续启动回归与 v19 修正
+
+用户后续报告v14及v18会不定点停在原ArceOS启动/Boot at/No network/No Vsock
+附近，而关闭D-cache的v13仍能启动。这撤销了“启动稳定性已验证”的推断；
+此前的快响应与Ctrl+C结果仍是单次实机证据，不扩大成完整缓存正确性结论。
+
+确认的代码缺口：AddrSpace::map_linear_with_overlap等新VA映射故意flush=false，
+成功时产生空TlbGather；原TlbGather::finish只在有失效range时调用架构失效。
+ARM缓存发布仅挂在TTBR/TLBI路径，故空gather的新PTE可能留在D-cache内，
+而TTBR配置的uncached walker只读RAM。现于原TlbGather完成边界无条件调用
+现有跨架构synchronize_page_table_writes，不改变失效范围、回收或调度算法。
+这是映射发布的架构义务，不把无旧翻译误当无需发布新描述符。
+
+另据DDI0360F 3.4.15（PDF p150），整cache维护可被IRQ中断并重启。ARM发布在
+DSB前后明确排除本地IRQ，随后恢复进入时IRQ状态，防止定时器重入长cache操作。
+FIQ保持原后端屏蔽。它解决风险机制，不宣称已证明全部实机停顿均来自它。
+
+排障FIRM用单独old3ds-armv6k-bootlog.toml打开原Info日志，无新内核探针/调度器。
+SD草稿由git stash按指定路径保存隔离，不加入修复固件；用户要求保留全部文件和FAT32，允许缩减FAT32后新建分区，
+也允许FAT32上的img/dd rootfs镜像。实机需重新确认启动；没有QEMU缓存正确性或性能证明。
+
+补充实机反馈：用户只测试完全关机启动，v14/v18曾连续卡死，随后v18又成功
+启动。因此按偶发冷启动故障处理，不归因于热重启或网络缺失。成功启动后，
+用户确认动态BusyBox的uname -a输出Linux starry 10.0.0 10.0.0 arm GNU/Linux，
+ls也正常；该证据不覆盖其他动态程序或完整Linux ABI。
+
+v19验证：原xtask ARMv6K release构建通过，ax-cpu/ax-mm的xtask Clippy
+45项全部通过；cargo fmt及diff --check通过。未运行QEMU；实机启动修复待确认。
