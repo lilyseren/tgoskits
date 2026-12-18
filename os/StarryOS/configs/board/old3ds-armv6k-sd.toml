@@ -2,7 +2,7 @@
 target = "armv6k-none-eabi"
 max_cpu_num = 1
 features = ["ax-runtime/display", "ax-driver/tmio-sd"]
-log = "Info"
+log = "Error"
 
 [env]
 SOMEBOOT_ARM_KERNEL_LOAD_PADDR = "0x21000000"
