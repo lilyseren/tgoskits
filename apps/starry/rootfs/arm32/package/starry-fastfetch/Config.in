@@ -1,0 +1,5 @@
+config BR2_PACKAGE_STARRY_FASTFETCH
+	bool "fastfetch"
+	depends on BR2_USE_MMU
+	help
+	  Build Fastfetch from its pinned upstream source release.

@@ -1,4 +1,9 @@
-# Old3DS：复用 3DS Linux 的 Weston 用户态
+# Old3DS：3DS Linux Weston 用户态研究记录（已停止产品使用）
+
+用户最新要求：构建我们自己的、采用较新软件的 rootfs，3DS Linux 只作为实现参考。
+旧候选镜像不再作为产品交付，导入工具已从源码移除；下文保留为历史静态研究证据。
+当前产品构建入口为 scripts/build-starry-arm32-rootfs.py，配置见
+apps/starry/rootfs/arm32/README.md。不复制旧二进制 rootfs。
 
 ## 已核对的实际发布包
 

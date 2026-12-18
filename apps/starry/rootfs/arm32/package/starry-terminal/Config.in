@@ -1,0 +1,6 @@
+config BR2_PACKAGE_STARRY_TERMINAL
+	bool "StarryOS ARM32 touch terminal"
+	depends on BR2_arm
+	help
+	  Build the existing StarryOS touch keyboard and PTY frontend
+	  with this rootfs toolchain. Uses standard framebuffer/input/PTY APIs.

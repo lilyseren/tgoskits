@@ -1,0 +1,4 @@
+NAME="StarryOS"
+ID=starryos
+PRETTY_NAME="StarryOS ARM32"
+BUILD_ID="arm11-glibc"
