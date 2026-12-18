@@ -17,4 +17,4 @@ if ! mountpoint -q "$root/tmp"; then
 fi
 printf 'Entering SD rootfs; exit returns to the original terminal.\n'
 printf 'Prepared mounts remain until ./unmount-rootfs.sh is run.\n'
-HISTFILE=/tmp/rootfs-history PS1='rootfs:\w# ' exec chroot "$root" /bin/bash --noprofile --norc -i
+STARRY_SD_ROOTFS=1 HOME=/root SHELL=/bin/bash HISTFILE=/tmp/rootfs-history PS1='rootfs:\w# ' exec chroot "$root" /bin/bash --noprofile --norc -i

@@ -12,6 +12,8 @@ p.add_argument('--sysroot', type=Path, required=True)
 p.add_argument('--busybox', type=Path)
 p.add_argument('--bash', type=Path)
 p.add_argument('--interactive', action='store_true')
+p.add_argument('--sd-rootfs', choices=['off', 'ro', 'rw'], default='off',
+               help='enter the SD image after terminal startup; keep bootstrap shell on failure')
 p.add_argument('--nano', type=Path)
 p.add_argument('--neofetch', type=Path)
 p.add_argument('--terminfo', type=Path)
@@ -19,6 +21,8 @@ p.add_argument('--shared-libc', type=Path)
 p.add_argument('--musl-license', type=Path)
 p.add_argument('--dynamic-busybox', type=Path)
 a = p.parse_args()
+if a.sd_rootfs != 'off' and not a.interactive:
+    p.error('--sd-rootfs requires interactive mode')
 if bool(a.busybox) != bool(a.bash):
     p.error("--busybox and --bash must be supplied together")
 if a.interactive and not all([a.busybox, a.nano, a.neofetch, a.terminfo]):
@@ -103,8 +107,17 @@ if a.interactive:
         b'if [ -f /etc/terminal-startup.sh ]; then . /etc/terminal-startup.sh; fi\n', 0o100644)
     file('root/enable-fb0.sh', b'#!/bin/sh\nset -e\nprintf "1\\n" > /sys/class/vtconsole/vtcon1/bind\n')
     file('bin/enable-fb0', b'#!/bin/sh\nexec /root/enable-fb0.sh\n')
-    for helper in ['mount-sd.sh', 'mount-rootfs.sh', 'rootfs-shell.sh', 'unmount-rootfs.sh']:
+    for helper in ['mount-sd.sh', 'mount-rootfs.sh', 'rootfs-shell.sh', 'unmount-rootfs.sh',
+                   'sd-rootfs.sh', 'unmount-sd.sh']:
         file('root/'+helper, (src/helper).read_bytes())
+    if a.sd_rootfs != 'off':
+        file('etc/terminal-startup.sh',
+             ('# The bootstrap root and PID 1 remain alive.\n'
+              'if [ "$' + '{STARRY_SD_ROOTFS:-0}" != 1 ]; then\n'
+              '    if ! /root/sd-rootfs.sh ' + a.sd_rootfs + '; then\n'
+              '        echo "SD rootfs unavailable; continuing in bootstrap shell."\n'
+              '    fi\n'
+              'fi\n').encode(), 0o100644)
     file('usr/share/licenses/keyboard-font.txt', (src/'keyboard-font-LICENSE.txt').read_bytes(), 0o100644)
     for name, license_file in [('busybox',a.busybox.parent/'LICENSE'),
                                ('bash',a.bash.parent/'COPYING'),

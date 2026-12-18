@@ -103,3 +103,43 @@ RO FIRM: 26A931C56E829FE57B67393000C74E0F973795CE27C08567CC05053F805D3768
 RW FIRM: CC8C2732185585C7A62427CE0B3170D740B341AE0406B3B5F10E5E3DC1775353
 IMG: 715302FA5D2DFAEC6CDC7D1256D863FC3E68FCFB8845D2C0B9A00F2ADCF641E1
 以上均未实机验证；可写候选不等于已证明SD写入正确或持久化可用。
+
+## v23 SD rootfs 使用入口与实机反馈
+
+用户本轮反馈：SD 卡及 rootfs 均能正常挂载。未提供固件哈希和读写模式，
+因此仅登记“板端挂载成功”，不据此宣称可写持久化、chroot 或所有交付版本已通过。
+用户同时确认开机卡死仍存在，v20 候选不能算作已修复；按最新安排另行处理，
+本批不再改缓存、异常或调度。开发顺序为 SD/rootfs 后 Weston。
+
+当前问题是每次手动执行三个准备命令，且原 mount-rootfs 只接收镜像文件。
+复用既有用户态 mount/loop/chroot 比新增内核根切换或更换 PID 1 更小，
+不会分叉共享运行时。新增 sd-rootfs.sh [ro|rw] [镜像或分区]：
+默认 ro 和 /sdcard/starryos/rootfs.img；镜像在 /sdcard 时先复用或挂载 FAT，
+然后挂载 ext4 并进入原 rootfs-shell。独立 ext4 块分区直接交原 mount，
+不要求更改已有 FAT 分区。已有根挂载不叠加，提示使用 rootfs-shell 或先卸载。
+已有 FAT 挂载从 /proc/mounts 核对类型、访问模式和显式来源，不静默重挂。
+
+构建参数 --sd-rootfs off|ro|rw 默认为 off。显式 ro/rw 将同一入口接到
+已有 /etc/terminal-startup.sh 用户态钩子；失败显示原因并保留原 Bash，
+退出 SD shell 也回到原 Bash。chroot 环境设置 STARRY_SD_ROOTFS=1，
+避免从镜像再次启动 Bash 时递归自动进入。PID 1 继续提供触摸键盘和 PTY，
+不是宣称系统所有进程都已切换根。/tmp 与 shell 历史仍为临时数据。
+RW FIRM 与 RW 参数需同时选择；没有复制、格式化、缩容或改写旧文件的步骤。
+
+挂载状态仍以原内核挂载树为准，无额外磁盘状态文件或后台线程。
+部分失败保留已挂载的对象并明确告知 unmount-rootfs.sh 清理入口；
+不会自动强制卸载可能已经在使用的目录。unmount-sd.sh 要求先卸载镜像，
+sync 后普通 umount；busy 和同步失败原样返回，不懒卸载。
+只读默认不新增持久格式或迁移；RW 仍是显式候选，需要板端证明写入、
+同步、正常卸载及重启后保留文件。回退是原 v22 固件和原镜像，旧交付不覆盖。
+本次仅用户态编排和构建选项，无内核 ABI/系统调用实现变更。
+
+v23 验证：Python 编译和 shell 语法检查通过；实际生成归档后再次提取检查
+两种启动脚本的真实文本、访问模式及语法。新建 ext4 镜像 e2fsck -fn 通过，
+464 个节点。两份 FIRM 的分段、大小与摘要检查通过。内核 ELF 哈希与 v22
+交付清单相同（30f202fcd3e46634f391fca4bed0b56a8b0c217ef9c146c96ffc350643a097f3），
+没有重新构建内核、QEMU 或启动模拟。本次自动进入与独立分区入口尚未实机确认。
+RO FIRM: 3706776EC4EE4EA621BB190FA5B24015C5DAA9CD896A50495CB07DC56F9134CC
+RW FIRM: 0AB66021ABCBD5A128663B446EF23A517FEE5C0A1FE1924FE0B652463C2E6F8F
+IMG: 458B595A9280158AF55F8FC9E74CCA906FE2D3C2E541D42E2CC3054A420B7D61
+ZIP: 42A9E2BAD378A88F0A1BAEE8C4E7BE70975C5779E83E679AD6FE5195CCECFCF4E
