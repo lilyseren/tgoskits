@@ -433,3 +433,15 @@ ARM9 FIRM stub 在发布 ready 前配置 CFG9_SDMMCCTL，路由 controller3/SD �
 package-old3ds-starry.py支持--dts，不改ARM32架构或原内核。
 主机ext4镜像检查通过不代表SD识别、IRQ或实际挂载通过；v20启动修复也尚待实机。
 用户要求暂不测试，继续SD。现有FAT32和文件保留，允许镜像rootfs或保留文件的新分区。
+
+
+### Old3DS FIRM single-CPU coherency handoff (v27, hardware pending)
+
+The board transport now cleans L1 before parking any CPU that reaches it,
+leaves ACTLR.SMP after clean/invalidate with IRQ/FIQ masked, and on CPU0
+disables the Old3DS SCU and invalidates its two-CPU tags before someboot.
+Other firmware CPUs must already be quiescent; no secondary is released.
+SCU physical registers stay in the board FIRM shim, not the ARM32 backend.
+The original v26 kernel ELF and enabled runtime D-cache remain unchanged.
+This closes a missing handoff contract; the random-hang cause is not confirmed.
+See docs/design/old3ds-scu-handoff.md for ownership, rollback and actual evidence.
