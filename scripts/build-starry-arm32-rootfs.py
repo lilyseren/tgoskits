@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the source-owned StarryOS ARM32 rootfs with pinned Buildroot."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -18,8 +20,12 @@ def main():
     args = parser.parse_args()
     source = args.buildroot.resolve()
     output = args.output.resolve()
-    if output == source or output == ROOT or output.is_relative_to(EXTERNAL):
+    if (output in [Path('/'), Path.home(), ROOT, EXTERNAL]
+            or output.is_relative_to(source) or source.is_relative_to(output)
+            or output.is_relative_to(EXTERNAL)):
         parser.error('Use a separate generated output directory')
+    if output.exists() and not (output / '.config').is_file() and any(output.iterdir()):
+        parser.error('Refusing to initialize an unrelated nonempty directory')
     makefile = (source / 'Makefile').read_text()
     if not re.search(r'^export BR2_VERSION := 2026[.]11$', makefile, re.M):
         parser.error('Expected Buildroot 2026.11')
@@ -42,7 +48,28 @@ def main():
         if forbidden + '\n' in config:
             parser.error('Userspace-only configuration must not enable ' + forbidden)
     subprocess.run(command, env=env, check=True)
-    print('Built rootfs images: ' + str(output / 'images'))
+    images = output / 'images'
+    images.mkdir(exist_ok=True)
+    package_info = subprocess.check_output(
+        command + ['--no-print-directory', '-s', 'show-info'], env=env, text=True)
+    package_info = json.loads(package_info)
+    (images / 'starry-package-info.json').write_text(
+        json.dumps(package_info, indent=2) + chr(10))
+    manifest = {'buildroot': '2026.11', 'cpu': 'ARM11 MPCore',
+                'float_abi': 'hard', 'fpu': 'VFPv2',
+                'source_owned_rootfs': True, 'hardware_confirmed': False,
+                'files': {}}
+    for name in ['rootfs.ext4', 'rootfs.ext2', 'rootfs.tar']:
+        path = images / name
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open('rb') as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b''):
+                    digest.update(block)
+            manifest['files'][name] = {'bytes': path.stat().st_size,
+                                       'sha256': digest.hexdigest()}
+    (images / 'starry-rootfs-manifest.json').write_text(json.dumps(manifest, indent=2) + chr(10))
+    print('Built rootfs images: ' + str(images))
     print('Build success is not StarryOS ABI or physical-device validation.')
 
 

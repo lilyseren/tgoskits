@@ -1,10 +1,39 @@
 #!/bin/sh
 set -eu
-if [ ! -c /dev/dri/card0 ]; then
-    echo "Weston 16 requires the original DRM/KMS device; ARM32 DRM is not ready yet." >&2
+bind=/sys/class/vtconsole/vtcon1/bind
+if [ ! -c /dev/fb0 ] || [ ! -r "$bind" ]; then
+    echo "The original framebuffer console is unavailable." >&2
+    exit 1
+fi
+if [ "$(cat "$bind")" != 1 ]; then
+    echo "The screen is already released; restore the text console before starting Weston." >&2
     exit 1
 fi
 export XDG_RUNTIME_DIR=/tmp/weston-runtime
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
-exec weston --backend=drm --renderer=pixman --config=/etc/xdg/weston/weston.ini "$@"
+printf 'Starting desktop; Ctrl+Alt+Q returns to the text terminal.\n'
+# A failed release on an older kernel must stop startup before any drawing.
+printf '0\n' > "$bind"
+child=
+cleanup() {
+    trap - EXIT INT TERM HUP
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+        wait "$child" 2>/dev/null || :
+    fi
+    printf '1\n' > "$bind"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+# Explicitly preserve stdin for the compositor's foreground TTY input adapter.
+exec 3<&0
+weston --backend=fbdev --renderer=pixman --config=/etc/xdg/weston/weston.ini \
+    --log=/tmp/weston.log "$@" <&3 3<&- &
+child=$!
+exec 3<&-
+if wait "$child"; then result=0; else result=$?; fi
+child=
+exit "$result"

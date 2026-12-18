@@ -1,0 +1,3 @@
+#!/bin/sh
+export SHELL=/bin/bash
+exec weston-terminal --maximized --shell=/bin/bash

@@ -53,12 +53,28 @@ StarryOS 标识、shell 配置和 Weston 启动入口由本目录 overlay 管理
 可把生成的新镜像作为单独文件放到卡上，再使用已有挂载/chroot 入口；
 完整接管启动仍需其用户态和 ABI 的板端证据。当前 initramfs 保留回退。
 
-新版 Weston 不再有 fbdev 后端。本配置使用原 DRM/KMS 与 Pixman 软件绘制，
-不是复制旧版 Weston 9，也不自行补造 KMS。/root/weston.sh 对缺少
-/dev/dri/card0 明确报错。ARM32 原 DRM 仍有布局等未完成适配，
-因此本次构建即使成功，也不能声明桌面可显示或输入已完整可用。
-较新 libc/应用还可能暴露未完成的 ARM Linux ABI，须按真实错误继续补齐，
-不降低到旧软件包掩盖差异。
+## 手动桌面入口
+
+开机先运行原触摸键盘和 PTY/Bash，只有用户执行 ./weston.sh 才进入桌面。
+桌面启动后由 Weston 自己的 autolaunch 打开原 weston-terminal，后者运行 /bin/bash。
+不自动启动桌面，不加入 glxgears 或额外应用清单。
+
+Weston 16 上游已移除 fbdev；本目录 weston-fbdev 提供源码级后端适配，
+保留其原 compositor、desktop-shell、Pixman renderer 和 Wayland 客户端。
+后端按原 /dev/fb0 的 FBIO 查询、mmap 和像素格式绘制，不增加内核 KMS 假节点，
+不等待通用 ARM32 DRM 完成。只支持固定大小 RGB/BGR888 和 XRGB/XBGR8888，
+不支持任意模式切换、HDR、VT 切换或 GPU 加速，遇到不支持的格式明确拒绝。
+
+下屏键盘仍由原前端管理，其真实 PTY 字节由 compositor 的前台 TTY 输入端
+转换成原 Wayland keyboard seat 事件。首版支持英文、Ctrl/Alt、方向及功能键，
+不是虚构硬件事件或伪造 VT。ASCII TTY 无法完整保留所有修饰键组合；
+鼠标、UTF-8 输入和完整物理 evdev/seat 接入仍未完成。
+
+启动助手先通过原 sysfs bind=0 暂停内核文本呈现，再启动后端。
+退出时等待 compositor 结束并恢复 bind=1；下屏键盘不被 compositor 接管。
+Ctrl+Alt+Q 请求正常退出桌面。SIGKILL/断电不能依靠 shell trap 恢复画面，
+首版不宣称完整 VT 所有权与崩溃恢复；需要实机确认正常退出路径。
+显示交接至少需要包含可逆文本呈现改动的内核（v24 阶段固件或之后版本）。
 
 ## 验证状态
 
