@@ -27,6 +27,7 @@ pub trait Surface {
 /// Text state owns both its cell storage and its output surface.
 pub struct TextConsole<S, D> {
     cells: S,
+    presenting: bool,
     surface: D,
     columns: usize,
     rows: usize,
@@ -53,6 +54,7 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
         cells.as_mut().fill(b' ');
         Some(Self {
             cells,
+            presenting: true,
             surface,
             columns,
             rows,
@@ -79,9 +81,40 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
     pub fn rows(&self) -> usize {
         self.rows
     }
+    /// Stops surface writes while continuing to consume text and escape sequences.
+    /// Callers serialize this with writers before granting framebuffer ownership.
+    pub fn suspend(&mut self) {
+        self.presenting = false;
+    }
+    /// Restores the retained text and cursor after another renderer used the surface.
+    /// Repeated calls while already presenting do not redraw.
+    pub fn resume(&mut self) {
+        if self.presenting {
+            return;
+        }
+        self.presenting = true;
+        self.surface.fill(0);
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                self.draw_cell(
+                    row,
+                    column,
+                    self.cells.as_ref()[row * self.columns + column],
+                );
+            }
+        }
+        self.cursor_drawn = None;
+        self.draw_cursor();
+    }
+    /// Whether text updates currently reach the output surface.
+    pub fn is_presenting(&self) -> bool {
+        self.presenting
+    }
     /// Clears the complete surface to RGB zero, including padding pixels.
     pub fn clear(&mut self) {
-        self.surface.fill(0);
+        if self.presenting {
+            self.surface.fill(0);
+        }
         self.cells.as_mut().fill(b' ');
         self.row = 0;
         self.column = 0;
@@ -103,6 +136,10 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
         for &byte in bytes {
             self.put(byte);
         }
+        self.draw_cursor();
+        bytes.len()
+    }
+    fn draw_cursor(&mut self) {
         if self.cursor_visible {
             let column = self.column.min(self.columns - 1);
             self.draw_cell(
@@ -112,7 +149,6 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
             );
             self.cursor_drawn = Some((self.row, column));
         }
-        bytes.len()
     }
     fn scroll(&mut self, down: bool, count: usize) {
         let top = self.scroll_top;
@@ -262,6 +298,9 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>, D: Surface> TextConsole<S, D> {
         }
     }
     fn draw_cell(&mut self, row: usize, column: usize, byte: u8) {
+        if !self.presenting {
+            return;
+        }
         let padding = (self.surface.width() - self.columns * CELL_WIDTH) / 2;
         for (x, bits) in font::glyph(byte & 0x7f)
             .into_iter()

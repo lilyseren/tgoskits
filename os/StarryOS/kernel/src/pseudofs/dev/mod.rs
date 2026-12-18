@@ -990,4 +990,6 @@ mod host_tests {
     }
 }
 
-pub(crate) use tty::{framebuffer_console_active, install_framebuffer_console};
+pub(crate) use tty::{
+    framebuffer_console_active, install_framebuffer_console, suspend_framebuffer_console,
+};

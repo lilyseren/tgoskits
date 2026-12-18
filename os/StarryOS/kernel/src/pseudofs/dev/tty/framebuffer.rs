@@ -121,10 +121,17 @@ fn write_bytes(bytes: &[u8]) -> usize {
     };
     renderer.lock_irqsave().write_bytes(bytes)
 }
-/// Task-context, serialized one-way handoff after the fbdev node exists.
+/// Installs the retained console sink once, or resumes its existing text state.
 pub(crate) fn install() -> Result<bool, DisplayError> {
     let _install = INSTALL.lock();
     if ACTIVE.load(Ordering::Acquire) {
+        let mut renderer = RENDERER.get().ok_or(DisplayError::InvalidState)?.lock_irqsave();
+        if renderer.is_presenting() {
+            return Ok(true);
+        }
+        renderer.resume();
+        drop(renderer);
+        ax_display::framebuffer_flush()?;
         return Ok(true);
     }
     if ax_runtime::serial::runtimes()
@@ -177,7 +184,19 @@ pub(super) fn window_size() -> Option<super::terminal::WindowSize> {
     })
 }
 
-/// Whether the one-way output handoff has committed.
+/// Stops presentation under the same IRQ-safe lock used by every text writer.
+/// The early sink remains retired; text continues updating the retained cells.
+pub(crate) fn suspend() {
+    let _install = INSTALL.lock();
+    if ACTIVE.load(Ordering::Acquire)
+        && let Some(renderer) = RENDERER.get()
+    {
+        renderer.lock_irqsave().suspend();
+    }
+}
+
+/// Whether the installed console currently presents text on the framebuffer.
 pub(crate) fn is_active() -> bool {
     ACTIVE.load(Ordering::Acquire)
+        && RENDERER.get().is_some_and(|renderer| renderer.lock_irqsave().is_presenting())
 }

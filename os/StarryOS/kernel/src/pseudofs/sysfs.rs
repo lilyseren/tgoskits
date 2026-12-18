@@ -1214,9 +1214,7 @@ impl crate::pseudofs::DirectRwFsFileOps for FramebufferBind {
                     return Err(VfsError::Unsupported);
                 }
             }
-            "0" if !crate::pseudofs::dev::framebuffer_console_active() => {}
-            // The early sink has been retired permanently. Reboot to return.
-            "0" => return Err(VfsError::Unsupported),
+            "0" => crate::pseudofs::dev::suspend_framebuffer_console(),
             _ => return Err(VfsError::InvalidInput),
         }
         Ok(buf.len())
