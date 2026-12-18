@@ -78,7 +78,17 @@ Ctrl+Alt+Q 请求正常退出桌面。SIGKILL/断电不能依靠 shell trap 恢�
 
 ## 验证状态
 
-配置展开已确认 ARM11/VFPv2/hard-float/glibc，以及 Weston/自有前端/Fastfetch
-均被选中。Python 编译和脚本语法检查通过。完整源码构建正在进行，
-当前不得标记为镜像交付成功、glibc 运行成功或 Weston 实机启动成功。
-没有运行 QEMU；按项目约定区分构建、静态检查与实机确认。
+完整 Buildroot 源码构建已通过，包括 Weston16 fbdev 模块和原桌面终端。
+已生成 256 MiB ext4 镜像及 tar；e2fsck -fn 五阶段通过，1176 个 inode。
+readelf 确认自有前端为 ARMv6K、VFPv2、hard-float 参数 ABI。
+实际产物包含 /usr/lib/libweston-16/fbdev-backend.so、weston-terminal
+和 starry-terminal；Python、shell 语法与差异检查通过。未运行 QEMU。
+
+v25 FIRM 沿用已编译的显示交接内核，bootstrap 自动只读挂载卡上
+/sdcard/starryos/rootfs-v25.img，再进入镜像 /root 下的源码构建 Bash。
+旧 rootfs.img 不覆盖。开机不启动桌面，仅 ./weston.sh 手动启动。
+生成的包清单随交付提供；镜像及 FIRM 摘要见 docs/design/old3ds-rootfs-v25.md。
+
+以上是构建与静态检查证据，不是 glibc/Wayland/桌面实机通过。
+新版 ABI、桌面呈现、触摸键盘进入桌面及正常退出仍待板端验证。
+此前随机冷启动卡死仍未修复，按用户约定另行处理。

@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import re
+import shlex
 import subprocess
 
 src = Path(__file__).resolve().parent
@@ -20,7 +21,10 @@ p.add_argument('--terminfo', type=Path)
 p.add_argument('--shared-libc', type=Path)
 p.add_argument('--musl-license', type=Path)
 p.add_argument('--dynamic-busybox', type=Path)
+p.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
 a = p.parse_args()
+if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..' in Path(a.sd_rootfs_image).parts:
+    p.error('--sd-rootfs-image must name an image below /sdcard')
 if a.sd_rootfs != 'off' and not a.interactive:
     p.error('--sd-rootfs requires interactive mode')
 if bool(a.busybox) != bool(a.bash):
@@ -114,7 +118,7 @@ if a.interactive:
         file('etc/terminal-startup.sh',
              ('# The bootstrap root and PID 1 remain alive.\n'
               'if [ "$' + '{STARRY_SD_ROOTFS:-0}" != 1 ]; then\n'
-              '    if ! /root/sd-rootfs.sh ' + a.sd_rootfs + '; then\n'
+              '    if ! /root/sd-rootfs.sh ' + a.sd_rootfs + ' ' + shlex.quote(a.sd_rootfs_image) + '; then\n'
               '        echo "SD rootfs unavailable; continuing in bootstrap shell."\n'
               '    fi\n'
               'fi\n').encode(), 0o100644)
