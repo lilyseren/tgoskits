@@ -3,8 +3,12 @@ set -eu
 root=${1:-/mnt/rootfs}
 root=$(CDPATH= cd "$root" && pwd -P)
 case "$root" in /mnt/*) ;; *) echo "Rootfs must be mounted below /mnt" >&2; exit 1 ;; esac
-if ! mountpoint -q "$root" || [ ! -x "$root/bin/bash" ]; then
-    echo "Mount the rootfs image first with ./mount-rootfs.sh" >&2
+if ! mountpoint -q "$root"; then
+    echo "Rootfs mount not recognized: $root; use ./mount-rootfs.sh first" >&2
+    exit 1
+fi
+if [ ! -x "$root/bin/bash" ]; then
+    echo "Rootfs Bash missing or not executable: $root/bin/bash" >&2
     exit 1
 fi
 for name in dev proc sys sdcard; do
@@ -12,7 +16,8 @@ for name in dev proc sys sdcard; do
     if ! mountpoint -q "$root/$name"; then mount --bind "/$name" "$root/$name"; fi
 done
 if ! mountpoint -q "$root/tmp"; then
-    mount -t tmpfs tmpfs "$root/tmp"
+    # Share frontend calibration exports and temporary files with this shell.
+    mount --bind /tmp "$root/tmp"
     chmod 1777 "$root/tmp"
 fi
 printf 'Entering SD rootfs; exit returns to the original terminal.\n'

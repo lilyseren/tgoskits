@@ -36,3 +36,21 @@ ddebug0.5.5 的 DebugSite 默认 flags=0，未改共享动态调试实现。
 SD 配置通过原 `cargo xtask starry build --arch arm --target armv6k-none-eabi`
 release 构建（106.23 秒），随后由 `scripts/package-old3ds-starry.py` 打包。
 未运行 QEMU，未作实机确认；不能将构建成功作为随机卡死修复证据。
+
+
+## 3. 后续实机事实
+
+后续信息需要区分启动停滞、切入 SD shell 失败及实验变量之间的因果边界。
+
+### 3.1 速度与缓存
+
+用户指出开启缓存也会加快执行，可能暴露中断交错、共享状态发布或外设时序
+缺陷。这个解释尚未排除；v28 改缓存策略也可能改变速度，结果只能作为线索，
+不能单凭成功或失败断定缓存硬件或属性就是根因。
+
+### 3.2 独立的 rootfs 错误
+
+v27 照片至少证明一次已进入 bootstrap Bash，SD 与 ext4 镜像只读挂载成功。
+用户确认 mountpoint 能识别 /mnt/rootfs，而 /mnt/rootfs/bin/bash 不存在。
+主机复核 v25 镜像也缺少 Bash，已定位为 Buildroot 依赖配置问题；它不解释
+先前在 Boot at 附近出现的所有随机停滞。修正记录见 old3ds-rootfs-bash-gate.md。

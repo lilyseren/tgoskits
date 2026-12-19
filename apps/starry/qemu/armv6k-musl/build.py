@@ -22,7 +22,22 @@ p.add_argument('--shared-libc', type=Path)
 p.add_argument('--musl-license', type=Path)
 p.add_argument('--dynamic-busybox', type=Path)
 p.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
+p.add_argument('--touch-calibration', type=Path, help='embed four validated ADC coordinates for this device')
 a = p.parse_args()
+if a.touch_calibration and not a.interactive:
+    p.error('--touch-calibration requires --interactive')
+calibration_data = None
+if a.touch_calibration:
+    try:
+        tokens = a.touch_calibration.read_text(encoding='ascii').split()
+        if len(tokens) != 4 or any(not re.fullmatch(r'[0-9]{1,4}', value) for value in tokens):
+            raise ValueError('expected four decimal ADC coordinates')
+        values = list(map(int, tokens))
+        if any(value > 4095 for value in values) or abs(values[2]-values[0]) <= 256 or abs(values[3]-values[1]) <= 256:
+            raise ValueError('coordinates must be 0..4095 with both spans greater than 256')
+        calibration_data = (' '.join(map(str, values)) + '\n').encode('ascii')
+    except (OSError, UnicodeError, ValueError) as error:
+        p.error('invalid touch calibration: ' + str(error))
 if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..' in Path(a.sd_rootfs_image).parts:
     p.error('--sd-rootfs-image must name an image below /sdcard')
 if a.sd_rootfs != 'off' and not a.interactive:
@@ -73,6 +88,8 @@ for name in ['bin', 'etc', 'root', 'usr', 'usr/share',
              'usr/share/terminfo', 'usr/share/licenses']:
     entry(name, 0o40755)
 entry('usr/bin', 0o120777, b'../bin')
+if calibration_data is not None:
+    file('etc/3ds-touch-calibration.conf', calibration_data, 0o100444)
 if not a.interactive:
     file('bin/hello', (out/'init').read_bytes())
 if a.busybox:

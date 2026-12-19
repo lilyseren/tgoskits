@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
+#include <ctype.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <time.h>
@@ -30,6 +31,43 @@ static int drawn_page=-1,drawn_selected=-1,drawn_ctrl,drawn_shift,drawn_alt;
 static int32_t raw_x,raw_y;
 static int touch_down,previous_down;
 static int calibrated,cal_step,cal_x1,cal_y1,cal_x2,cal_y2;
+static int cal_pending_x,cal_pending_y;
+static int calibration_valid(int x1,int y1,int x2,int y2) {
+    return x1>=0 && x1<=4095 && y1>=0 && y1<=4095 &&
+        x2>=0 && x2<=4095 && y2>=0 && y2<=4095 &&
+        abs(x2-x1)>256 && abs(y2-y1)>256;
+}
+static int read_calibration(const char *path) {
+    FILE *file=fopen(path,"r");
+    if(!file){if(errno!=ENOENT)perror(path);return 0;}
+    char text[128];size_t count=fread(text,1,sizeof(text)-1,file);
+    int extra=fgetc(file),failed=ferror(file);fclose(file);
+    if(failed || extra!=EOF || memchr(text,0,count))goto invalid;
+    text[count]=0;char *next=text;int values[4];
+    for(int i=0;i<4;i++) {
+        char *end;errno=0;long value=strtol(next,&end,10);
+        if(errno || end==next || value<0 || value>4095)goto invalid;
+        values[i]=(int)value;next=end;
+    }
+    while(isspace((unsigned char)*next))next++;
+    if(*next || !calibration_valid(values[0],values[1],values[2],values[3]))goto invalid;
+    cal_x1=values[0];cal_y1=values[1];cal_x2=values[2];cal_y2=values[3];
+    calibrated=1;return 1;
+invalid:
+    fprintf(stderr,"Invalid touch calibration profile: %s\n",path);return 0;
+}
+static void export_calibration(void) {
+    const char *path="/tmp/3ds-touch-calibration.conf";
+    FILE *file=fopen(path,"w");
+    if(file) {
+        int failed=fprintf(file,"%d %d %d %d\n",cal_x1,cal_y1,cal_x2,cal_y2)<0;
+        if(fclose(file)!=0)failed=1;
+        if(failed)perror(path);
+    } else perror(path);
+    printf("\nTOUCH_CALIBRATION: %d %d %d %d\n",cal_x1,cal_y1,cal_x2,cal_y2);
+    printf("Calibration data: %s (also shown on Fn page 3)\n",path);
+}
+
 static struct termios saved_stdin;
 static int restore_stdin;
 static volatile sig_atomic_t child_changed;
@@ -172,6 +210,10 @@ static void draw(void) {
     if(full && page==4) {
         const char *help[]={"A / Start : Enter","B : Backspace","D-pad : Arrow keys","L : Ctrl (hold)","R : Tab","Y : Mouse left (GUI)","X : Mouse right (GUI)","Select : Keyboard pages"};
         for(int i=0;i<8;i++)label(8,22+i*20,help[i]);
+        char data[40];
+        if(calibrated)snprintf(data,sizeof(data),"CAL %d %d %d %d",cal_x1,cal_y1,cal_x2,cal_y2);
+        else snprintf(data,sizeof(data),"CAL: not set");
+        label(8,178,data);
     }
     if(page==5) {
         label(40,90,"Tap the cross, then release");
@@ -226,11 +268,13 @@ static void input_event(const struct event *e) {
     if(e->type==0 && e->code==0) {
         if(page==5) {
             if(touch_down && !previous_down) {
-                if(!cal_step){cal_x1=raw_x;cal_y1=raw_y;cal_step=1;}
-                else if(abs(raw_x-cal_x1)>256 && abs(raw_y-cal_y1)>256) {
-                    cal_x2=raw_x;cal_y2=raw_y;calibrated=1;page=0;
-                    FILE *file=fopen("/root/.touch-calibration","w");
-                    if(file){fprintf(file,"%d %d %d %d\n",cal_x1,cal_y1,cal_x2,cal_y2);fclose(file);}
+                if(!cal_step) {
+                    if(raw_x>=0 && raw_x<=4095 && raw_y>=0 && raw_y<=4095) {
+                        cal_pending_x=raw_x;cal_pending_y=raw_y;cal_step=1;
+                    }
+                } else if(calibration_valid(cal_pending_x,cal_pending_y,raw_x,raw_y)) {
+                    cal_x1=cal_pending_x;cal_y1=cal_pending_y;cal_x2=raw_x;cal_y2=raw_y;
+                    calibrated=1;page=4;export_calibration();
                 } else cal_step=0;
                 redraw=1;
             }
@@ -307,6 +351,12 @@ static int irq_rate(void) {
     return 0;
 }
 int main(int argc,char **argv) {
+    if(argc==3 && !strcmp(argv[1],"--check-touch-calibration")) {
+        if(!read_calibration(argv[2])) {
+            fputs("Invalid or unreadable touch calibration\n",stderr);return 1;
+        }
+        printf("%d %d %d %d\n",cal_x1,cal_y1,cal_x2,cal_y2);return 0;
+    }
     if(argc==2 && !strcmp(argv[1],"--irq-rate"))return irq_rate();
     if(argc>=2 && !strcmp(argv[1],"--preview")) {
         if(argc==3)page=atoi(argv[2]);
@@ -316,13 +366,12 @@ int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     setenv("PATH","/bin:/usr/bin",1);setenv("HOME","/root",1);setenv("SHELL","/bin/bash",1);
     setenv("TERM","vt100",1);setenv("LANG","C",1);setenv("LC_ALL","C",1);if(chdir("/root")<0)perror("HOME");
-    FILE *cal=fopen("/root/.touch-calibration","r");
-    if(cal) {
-        if(fscanf(cal,"%d %d %d %d",&cal_x1,&cal_y1,&cal_x2,&cal_y2)==4 &&
-           cal_x1>=0 && cal_x1<=4095 && cal_x2>=0 && cal_x2<=4095 &&
-           cal_y1>=0 && cal_y1<=4095 && cal_y2>=0 && cal_y2<=4095 &&
-           abs(cal_x2-cal_x1)>256 && abs(cal_y2-cal_y1)>256)calibrated=1;
-        fclose(cal);
+    const char *profiles[]={"/tmp/3ds-touch-calibration.conf",
+        "/etc/3ds-touch-calibration.conf","/root/.touch-calibration"};
+    for(size_t i=0;i<sizeof(profiles)/sizeof(profiles[0]);i++) {
+        if(read_calibration(profiles[i])) {
+            printf("Touch calibration loaded: %s\n",profiles[i]);export_calibration();break;
+        }
     }
     struct timespec screen_start,screen_end;
     int timed=clock_gettime(CLOCK_MONOTONIC,&screen_start)==0;

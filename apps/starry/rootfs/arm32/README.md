@@ -78,17 +78,15 @@ Ctrl+Alt+Q 请求正常退出桌面。SIGKILL/断电不能依靠 shell trap 恢�
 
 ## 验证状态
 
-完整 Buildroot 源码构建已通过，包括 Weston16 fbdev 模块和原桌面终端。
-已生成 256 MiB ext4 镜像及 tar；e2fsck -fn 五阶段通过，1176 个 inode。
-readelf 确认自有前端为 ARMv6K、VFPv2、hard-float 参数 ABI。
-实际产物包含 /usr/lib/libweston-16/fbdev-backend.so、weston-terminal
-和 starry-terminal；Python、shell 语法与差异检查通过。未运行 QEMU。
+v25 的完整构建成功没有包含 Bash：缺少 BusyBox 的 SHOW_OTHERS 前置项，
+使 defconfig 中的 Bash 选择被取消。用户 v27 照片、实机命令以及镜像检查
+确认挂载成功而 /bin/bash 缺失。v29 已修复，并验证实际归档、实际 ext4 文件
+及 Bash 的 ARMv6K/VFPv2 hard-float ABI；旧交付记录已勘误。
 
-v25 FIRM 沿用已编译的显示交接内核，bootstrap 自动只读挂载卡上
-/sdcard/starryos/rootfs-v25.img，再进入镜像 /root 下的源码构建 Bash。
-旧 rootfs.img 不覆盖。开机不启动桌面，仅 ./weston.sh 手动启动。
-生成的包清单随交付提供；镜像及 FIRM 摘要见 docs/design/old3ds-rootfs-v25.md。
+当前入口为 /sdcard/starryos/rootfs-v29.img，旧 rootfs.img/rootfs-v25.img
+保留。开机进入 Bash，仍只在 ./weston.sh 执行后启动桌面。
+触摸校准参数支持通过 initramfs 构建参数 --touch-calibration 文件嵌入，
+数据格式与验证见 docs/design/old3ds-touch-calibration-profile.md。
 
-以上是构建与静态检查证据，不是 glibc/Wayland/桌面实机通过。
-新版 ABI、桌面呈现、触摸键盘进入桌面及正常退出仍待板端验证。
-此前随机冷启动卡死仍未修复，按用户约定另行处理。
+新版 glibc Bash、桌面呈现、校准导入和正常退出仍待实机确认。
+随机启动卡死未解决；缓存开启和运行变快的关联不能作为根因证明。
