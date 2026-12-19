@@ -280,6 +280,9 @@ where
                 Ok(true)
             }
             Err(error) => {
+                // Preserve the protocol's first error context before reducing it
+                // to the block ABI. Normal initialization remains silent.
+                log::error!("SD/MMC initialization failed: {error:?}; progress={cause:?}");
                 self.register_retry_after = None;
                 if let Some(status) = &self.init_status {
                     status.mark_failed();
