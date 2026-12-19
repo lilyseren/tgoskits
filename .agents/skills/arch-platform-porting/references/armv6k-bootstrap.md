@@ -458,3 +458,24 @@ SCTLR.C back and panic on failure; do not add recurring diagnostic output.
 There is no PLL or CPU-frequency change. The old cache-off v13 baseline has
 not been retested in the current session. This is controlled hardware diagnosis,
 not a proven hang repair; see docs/design/armv6k-cache-policy-v28.md.
+
+
+### Old3DS optional ARM9 stall observer (v33, hardware pending)
+
+`package-old3ds-starry.py --boot-monitor` reserves a dedicated 4 KiB Device
+resource at 0x23ef1000, excluding it from both FDT RAM ranges and splitting the transport reservation
+around it. Reserved is not overwritable by Mmio in the original resource map.
+Do not permit a
+cached alias or place Rust atomics/exclusive operations in this Device page.
+The ARM32 backend maps it before enabling D-cache, only when the explicit FDT
+resource exists. This protocol requires exactly one enabled ARM11 CPU. ARM9
+requires MPU/D-cache disabled on entry and rejects unsupported state.
+ARM11 serializes bounded volatile writes with local IRQ exclusion and DSB;
+ARM9 owns freeze, uses an independent timer, and copies a bounded snapshot.
+Neither side allocates or takes scheduler locks in an IRQ/switch observer.
+Existing trace consumers remain installed. An ordinary original runtime thread
+provides the timed heartbeat; no scheduler or timer policy is replaced.
+Manual START+SELECT and heartbeat/early-boot timeouts display the snapshot on
+the lower screen. Capture is not a hardware halt, persisted dump, or instantaneous
+ARM11 register/PC capture. See docs/design/old3ds-arm9-monitor.md for the memory
+ownership protocol, stage IDs, checks and remaining real-device validation.

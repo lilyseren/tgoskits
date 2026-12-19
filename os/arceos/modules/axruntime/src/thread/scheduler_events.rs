@@ -92,6 +92,10 @@ pub(crate) fn on_clock_event(
     scheduler_event: ax_task::runtime::service::ClaimedSchedulerDeadlines,
 ) -> ax_task::runtime::service::TaskClockEventOutcome {
     TASK_TIMER_IRQ_COUNT.fetch_add(1, Ordering::Relaxed);
+    if ax_hal::boot::monitor::available() {
+        let thread = super::current_thread_id().map_or(0, |thread| thread.as_u64());
+        ax_hal::boot::monitor::clock_event(thread);
+    }
     account_clock_event(now, scheduler_event)
 }
 fn account_clock_event(

@@ -1,4 +1,4 @@
-/* Luma FIRM v2 framebuffer handoff; no OS logic runs on ARM9. */
+/* Luma framebuffer handoff; optional independent board observer. */
 .syntax unified
 .cpu arm946e-s
 .arm
@@ -7,6 +7,14 @@
 _start:
     msr cpsr_c, #0xd3
     ldr sp, =0x080ff000
+.ifdef BOOT_MONITOR
+    ldr r10, =__bss_start
+    ldr r11, =__bss_end
+    mov r12, #0
+1:  cmp r10, r11
+    strlo r12, [r10], #4
+    blo 1b
+.endif
     ldr r3, =0x23ef0000
     mov r4, #0
     str r4, [r3]
@@ -33,8 +41,17 @@ _start:
     bic r6, r6, #1
     strh r6, [r5]
     mcr p15, 0, r0, c7, c10, 4
+.ifdef BOOT_MONITOR
+    push {r3, r4}
+    bl boot_monitor_arm9_init
+    pop {r3, r4}
+    mov r0, #0
+.endif
     ldr r4, =0x33445352
     str r4, [r3, #-4]
     mcr p15, 0, r0, c7, c10, 4
+.ifdef BOOT_MONITOR
+    b boot_monitor_arm9_run
+.endif
 halt:
     b halt

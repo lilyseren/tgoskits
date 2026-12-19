@@ -13,6 +13,8 @@ extern crate core;
 pub mod boot_resources;
 pub mod handoff;
 
+pub mod boot_monitor;
+
 cfg_select! {
     not(target_os = "uefi") => {
         #[macro_use]

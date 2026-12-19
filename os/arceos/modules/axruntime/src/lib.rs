@@ -55,6 +55,7 @@ mod stack_protector;
 mod mp;
 
 mod boot_memory;
+mod boot_monitor;
 mod bootstrap;
 pub mod cpufreq;
 mod guard;

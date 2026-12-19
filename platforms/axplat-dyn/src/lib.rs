@@ -28,7 +28,7 @@ pub use boot::{
 pub use generic_timer::try_init_epoch_offset;
 #[doc(hidden)]
 pub use somehal::console::deferred_boot_console_failure;
-pub use somehal::{ExecutionSnapshot, HandoffError, PhysicalRange, boot_resources};
+pub use somehal::{ExecutionSnapshot, HandoffError, PhysicalRange, boot_monitor, boot_resources};
 pub fn ipi_irq() -> ax_plat::irq::IrqId {
     somehal::irq::ipi_irq()
 }

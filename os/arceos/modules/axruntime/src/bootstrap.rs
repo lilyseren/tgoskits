@@ -66,6 +66,7 @@ fn initialize_primary_platform(cpu_id: usize, arg: usize) {
 /// secondary cores call [`crate::rust_main_secondary`].
 #[cfg_attr(not(test), ax_plat::main)]
 pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
+    ax_hal::boot::monitor::stage(0x10, cpu_id as u32);
     ax_hal::percpu::init_primary(cpu_id);
     crate::guard::assert_boot_preemption_held();
     // After per-CPU init, before scheduler/IPI/IRQ paths can allocate.
@@ -110,7 +111,11 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
         );
     }
 
-    crate::boot_memory::init_allocator();
+    {
+        ax_hal::boot::monitor::stage(17, 0);
+        crate::boot_memory::init_allocator();
+        ax_hal::boot::monitor::stage(18, 0);
+    }
 
     #[cfg(feature = "std-compat")]
     crate::panic_output::install_std_hook();
@@ -175,6 +180,7 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
         ax_mm::init_memory_management();
         ax_hal::trap::set_page_fault_handler(runtime_page_fault_handler);
     }
+    ax_hal::boot::monitor::stage(0x13, 0);
     initialize_scheduler_before_platform(
         || crate::thread::initialize_primary(cpu_id),
         || initialize_primary_platform(cpu_id, arg),
@@ -212,8 +218,15 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
     crate::thread::start_deferred_task_work_service()
         .expect("failed to start deferred scheduler task-work service");
 
-    crate::devices::probe_all_devices();
+    crate::boot_monitor::start();
+    ax_hal::boot::monitor::stage(0x15, 0);
+    {
+        ax_hal::boot::monitor::stage(32, 0);
+        crate::devices::probe_all_devices();
+        ax_hal::boot::monitor::stage(33, 0);
+    }
     crate::serial::init(cpu_id);
+    ax_hal::boot::monitor::stage(0x22, 0);
     match crate::console::activate_before_smp() {
         crate::console::ConsoleActivation::Active {
             runtime_index,
@@ -239,22 +252,42 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
         chrono::DateTime::from_timestamp_nanos(ax_hal::time::wall_time_nanos() as _),
     );
 
-    crate::fs::init(ax_hal::boot::bootargs());
+    {
+        ax_hal::boot::monitor::stage(48, 0);
+        crate::fs::init(ax_hal::boot::bootargs());
+        ax_hal::boot::monitor::stage(49, 0);
+    }
 
     #[cfg(feature = "display")]
     {
-        crate::devices::init_gpu();
+        {
+            ax_hal::boot::monitor::stage(64, 0);
+            crate::devices::init_gpu();
+            ax_hal::boot::monitor::stage(65, 0);
+        }
         crate::gpu_irq_work::start();
     }
 
     #[cfg(feature = "input")]
-    crate::devices::init_input();
+    {
+        ax_hal::boot::monitor::stage(66, 0);
+        crate::devices::init_input();
+        ax_hal::boot::monitor::stage(67, 0);
+    }
 
     #[cfg(feature = "net")]
-    crate::devices::init_net();
+    {
+        ax_hal::boot::monitor::stage(68, 0);
+        crate::devices::init_net();
+        ax_hal::boot::monitor::stage(69, 0);
+    }
 
     #[cfg(feature = "vsock")]
-    crate::devices::init_vsock();
+    {
+        ax_hal::boot::monitor::stage(70, 0);
+        crate::devices::init_vsock();
+        ax_hal::boot::monitor::stage(71, 0);
+    }
 
     #[cfg(feature = "smp")]
     crate::mp::start_secondary_cpus(cpu_id);
@@ -272,10 +305,15 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
     ax_ipi::wait_for_all_cpus_ready();
 
     #[cfg(all(feature = "smp", feature = "ipi"))]
-    crate::fs::online_smp();
+    {
+        ax_hal::boot::monitor::stage(80, 0);
+        crate::fs::online_smp();
+        ax_hal::boot::monitor::stage(81, 0);
+    }
 
     crate::cpufreq::start_from_host_bootargs(ax_hal::boot::bootargs());
 
+    ax_hal::boot::monitor::stage(0x60, 0);
     crate::ax_app_entry();
     crate::terminate();
 }

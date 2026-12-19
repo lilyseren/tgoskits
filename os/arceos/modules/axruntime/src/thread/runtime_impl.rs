@@ -596,6 +596,7 @@ impl_task_runtime! {
         }
 
         fn trace_sched_switch(record: SchedSwitchRecord) -> Option<fn()> {
+            ax_hal::boot::monitor::switched(record.previous_thread, record.next_thread, record.reason);
             if !SCHED_SWITCH_TRACE_ENABLED.load(Ordering::Acquire) {
                 return None;
             }

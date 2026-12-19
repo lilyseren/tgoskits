@@ -38,6 +38,7 @@ extern "C" fn __arm_primary_entry(fdt_paddr: usize) -> ! {
     crate::entry::finish_primary();
     super::mapping::map_interrupt_controller();
     super::clock::initialize();
+    crate::boot_monitor::initialize();
     super::mapping::finish()
 }
 

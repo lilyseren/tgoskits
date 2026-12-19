@@ -56,7 +56,7 @@ pub use page_table_generic::{PagingError, PagingResult};
 pub use platform::platform_name;
 pub use setup::KernelOp;
 pub use someboot::{
-    InitramfsRange, boot_entropy,
+    InitramfsRange, boot_entropy, boot_monitor,
     boot_resources::PhysicalRange,
     bootargs, entry, fdt_addr, fdt_addr_phys,
     handoff::{ExecutionSnapshot, HandoffError},

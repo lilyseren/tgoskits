@@ -7,6 +7,7 @@ board FDT, optional initramfs and framebuffer mailbox to their reserved addresse
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -62,6 +63,57 @@ def assemble(work, name, address, definitions=()):
     return binary.read_bytes()
 
 
+def assemble_monitor(work):
+    support = ROOT / 'scripts/axbuild/support'
+    obj, elf, binary = (work / f'old3ds-arm9.{ext}' for ext in ('o', 'elf', 'bin'))
+    monitor = work / 'old3ds-arm9-monitor.o'
+    subprocess.run(['arm-none-eabi-gcc', '-Os', '-mcpu=arm946e-s', '-marm',
+                    '-mfloat-abi=soft', '-ffreestanding', '-fno-builtin',
+                    '-fno-stack-protector', '-fno-unwind-tables',
+                    '-fno-asynchronous-unwind-tables', '-Wall', '-Wextra', '-Werror',
+                    '-c', str(support / 'old3ds-arm9-monitor.c'), '-o', str(monitor)], check=True)
+    subprocess.run(['arm-none-eabi-as', '--defsym', 'BOOT_MONITOR=1',
+                    str(support / 'old3ds-arm9.S'), '-o', str(obj)], check=True)
+    subprocess.run(['arm-none-eabi-ld', '-T', str(support / 'old3ds-arm9-monitor.ld'),
+                    str(obj), str(monitor), '-o', str(elf)], check=True)
+    subprocess.run(['arm-none-eabi-objcopy', '-O', 'binary', str(elf), str(binary)], check=True)
+    return binary.read_bytes()
+
+
+def monitor_resource(dtb):
+    # Device memory must never overlap an active cached RAM alias. Reject other
+    # board layouts rather than changing the architecture mapper's contract.
+    def get(node, prop):
+        return subprocess.check_output(['fdtget', '-t', 'x', str(dtb), node, prop], text=True).strip()
+    if get('/memory@20000000', 'reg') != '20000000 8000000':
+        raise ValueError('monitor requires the exact Old 3DS RAM layout')
+    cpus = subprocess.check_output(['fdtget', '-l', str(dtb), '/cpus'], text=True).split()
+    if cpus != ['cpu@0'] or get('/cpus/cpu@0', 'reg') != '0':
+        raise ValueError('monitor requires the single-CPU Old 3DS handoff')
+    for prop in ('#address-cells', '#size-cells'):
+        if get('/', prop) != '1':
+            raise ValueError('monitor requires one-cell root resources')
+    # Reserved is not overwritable by Mmio in the original memory-map owner.
+    # Keep every transport RAM byte reserved, with the Device page as a hole.
+    source = subprocess.check_output(['dtc', '-I', 'dtb', '-O', 'dts', str(dtb)], text=True)
+    source, count = re.subn(
+        r'/memreserve/\s+0x0000000023e00000\s+0x0000000000100000;',
+        '/memreserve/ 0x23e00000 0x000f1000;\n/memreserve/ 0x23ef2000 0x0000e000;', source)
+    if count != 1:
+        raise ValueError('monitor requires the original transport reservation')
+    reserved = dtb.with_name('old3ds-monitor-reservations.dts')
+    reserved.write_text(source)
+    subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(dtb), str(reserved)], check=True)
+    subprocess.run(['fdtput', '-t', 'x', str(dtb), '/memory@20000000', 'reg',
+                    '20000000', '3ef1000', '23ef2000', '410e000'], check=True)
+    node = '/boot-monitor@23ef1000'
+    subprocess.run(['fdtput', '-c', str(dtb), node], check=True)
+    subprocess.run(['fdtput', '-t', 's', str(dtb), node, 'compatible',
+                    'nintendo,3ds-boot-monitor-v1'], check=True)
+    subprocess.run(['fdtput', '-t', 'x', str(dtb), node, 'reg', '23ef1000', '1000'], check=True)
+    assert get('/memory@20000000', 'reg') == '20000000 3ef1000 23ef2000 410e000'
+
+
 def verify_firm(data, kernel_memory_size):
     if data[:4] != b'FIRM' or len(data) % 512:
         raise ValueError('invalid FIRM framing')
@@ -104,17 +156,21 @@ def main():
     parser.add_argument('--initrd', type=Path)
     parser.add_argument('--dts', type=Path, default=ROOT / 'os/StarryOS/configs/board/old3ds-armv6k.dts')
     parser.add_argument('--output', type=Path, default=ROOT / 'target/old3ds/StarryOS-old3ds.firm')
+    parser.add_argument('--boot-monitor', action='store_true',
+                        help='opt-in ARM9 independent hang snapshot, no SD writes')
     args = parser.parse_args()
     args.output = args.output.resolve()
     work = args.output.parent
     work.mkdir(parents=True, exist_ok=True)
     kernel, entry, memsz = checked_elf(args.elf)
-    arm9 = assemble(work, 'old3ds-arm9', ARM9)
+    arm9 = assemble_monitor(work) if args.boot_monitor else assemble(work, 'old3ds-arm9', ARM9)
     arm11 = assemble(work, 'old3ds-arm11', SHIM,
                      [f'KERNEL_ENTRY={entry}', f'FDT_PADDR={FDT}'])
     dtb = work / 'old3ds.dtb'
     subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(dtb),
                     str(args.dts)], check=True)
+    if args.boot_monitor:
+        monitor_resource(dtb)
     initrd = args.initrd.read_bytes() if args.initrd else b''
     initrd_address = INITRD
     inline_initrd = bool(initrd)
@@ -144,7 +200,7 @@ def main():
     header[0x10] = 1  # Luma screen initialization and FIRM v2 framebuffer argv.
     payload = bytearray()
     for index, (address, content) in enumerate([(ARM9, arm9), (KERNEL, kernel),
-                                                (SHIM, transport), (MAILBOX, bytes(512))]):
+                                                (SHIM, transport), (MAILBOX, bytes(8192 if args.boot_monitor else 512))]):
         content = content + bytes(-len(content) % 512)
         struct.pack_into('<IIII32s', header, 0x40 + index * 48, 512 + len(payload),
                          address, len(content), 2, hashlib.sha256(content).digest())
@@ -156,7 +212,7 @@ def main():
                     kernel_elf_sha256=digest(args.elf.read_bytes()),
                     initramfs_sha256=digest(initrd) if initrd else None,
                     initramfs_paddr=f'{initrd_address:#x}' if initrd else None,
-                    sections=sections, hardware_confirmed=False)
+                    sections=sections, boot_monitor=args.boot_monitor, hardware_confirmed=False)
     args.output.with_suffix('.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'{args.output}: {len(firm)} bytes; SHA-256 {manifest["sha256"]}')
 

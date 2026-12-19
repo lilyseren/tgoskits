@@ -1,0 +1,145 @@
+//! Optional independent board observer. Absence is explicit through `available`.
+//! No address, scheduler policy, allocator or device ownership crosses this API.
+
+#[cfg(target_arch = "arm")]
+mod backend {
+    use core::{
+        ptr,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    use crate::ArchTrait;
+
+    static BASE: AtomicUsize = AtomicUsize::new(0);
+    const MAGIC: u32 = 0x3147_4d42;
+    const GENERATION: usize = 20;
+
+    fn read(base: usize, word: usize) -> u32 {
+        // SAFETY: only the validated, permanent Device page reaches this helper;
+        // every private word index is aligned and within its 1024 words.
+        unsafe { ptr::read_volatile((base as *const u32).add(word)) }
+    }
+    fn write(base: usize, word: usize, value: u32) {
+        // SAFETY: same page proof; ARM11 owns these words. No references are
+        // created over memory concurrently observed by the independent ARM9.
+        unsafe { ptr::write_volatile((base as *mut u32).add(word), value) };
+    }
+    pub(super) fn initialize() {
+        assert!(!ax_cpu::interrupt::irqs_enabled());
+        let fdt = crate::fdt::fdt_base().expect("monitor resource requires FDT");
+        let resource = crate::fdt::resource::find_enabled_node(&fdt, |node, buses| {
+            if !node
+                .compatibles()
+                .any(|c| c == "nintendo,3ds-boot-monitor-v1")
+            {
+                return None;
+            }
+            let reg = node.reg()?.next()?;
+            assert_eq!(reg.size, Some(4096), "monitor must own exactly one page");
+            crate::fdt::resource::translate_resource(buses, reg.address, 4096)
+        });
+        let Some(physical) = resource else { return };
+        let physical = usize::try_from(physical).expect("monitor address exceeds ARM32");
+        assert_eq!(physical & 4095, 0);
+        let base = crate::arch::Arch::ioremap_device(physical, 4096)
+            .expect("monitor page must be excluded from FDT RAM") as usize;
+        assert_eq!(read(base, 0), MAGIC, "ARM9 monitor handshake missing");
+        assert_eq!(read(base, 1), 1, "unsupported ARM9 monitor version");
+        assert_eq!(read(base, 19) & 5, 0, "ARM9 MPU/D-cache must be disabled");
+        assert_eq!(
+            BASE.swap(base, Ordering::AcqRel),
+            0,
+            "monitor initialized twice"
+        );
+        write(base, 3, 1);
+        write(base, 16, crate::arch::irq::systimer_irq().raw() as u32);
+        stage(1, 0);
+    }
+    pub fn available() -> bool {
+        BASE.load(Ordering::Acquire) != 0
+    }
+
+    fn update(f: impl FnOnce(usize, u32)) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 || read(base, 2) != 0 {
+            return;
+        }
+        let status = ax_cpu::registers::read_cpsr();
+        let restore = status & 0x80 == 0;
+        ax_cpu::interrupt::disable_irqs();
+        if read(base, 2) == 0 {
+            // One ARM11 writer, serialized against IRQ and preemption. FIQ is
+            // unsupported/masked by this backend. ARM9 owns only word 2.
+            let generation = read(base, GENERATION) & !1;
+            write(base, GENERATION, generation.wrapping_add(1));
+            ax_cpu::barrier::data_sync_system();
+            f(base, status as u32);
+            ax_cpu::barrier::data_sync_system();
+            write(base, GENERATION, generation.wrapping_add(2));
+            ax_cpu::barrier::data_sync_system();
+        }
+        if restore {
+            ax_cpu::interrupt::enable_irqs();
+        }
+    }
+    pub fn stage(stage: u32, detail: u32) {
+        update(|base, status| {
+            write(base, 5, stage);
+            let mut sequence = read(base, 4).wrapping_add(1);
+            if sequence == 0 {
+                sequence = 1;
+            }
+            let slot = 64 + (sequence as usize & 31) * 4;
+            write(base, slot, 0);
+            write(base, slot + 1, 0x1000_0000 | (stage & 0x00ff_ffff));
+            write(base, slot + 2, detail);
+            write(base, slot + 3, status);
+            ax_cpu::barrier::data_sync_system();
+            write(base, slot, sequence);
+            ax_cpu::barrier::data_sync_system();
+            write(base, 4, sequence);
+        });
+    }
+    pub fn heartbeat() {
+        update(|base, _| {
+            write(base, 6, read(base, 6).wrapping_add(1));
+            write(base, 17, 1);
+        });
+    }
+    pub fn clock_event(thread: u64) {
+        update(|base, status| {
+            write(base, 7, read(base, 7).wrapping_add(1));
+            write(base, 13, thread as u32);
+            write(base, 14, (thread >> 32) as u32);
+            write(base, 15, status);
+        });
+    }
+    pub fn switched(previous: u64, next: u64, reason: u32) {
+        update(|base, _| {
+            write(base, 8, read(base, 8).wrapping_add(1));
+            write(base, 9, previous as u32);
+            write(base, 10, (previous >> 32) as u32);
+            write(base, 11, next as u32);
+            write(base, 12, (next >> 32) as u32);
+            write(base, 21, reason);
+        });
+    }
+}
+
+#[cfg(not(target_arch = "arm"))]
+mod backend {
+    pub const fn available() -> bool {
+        false
+    }
+    pub fn stage(_stage: u32, _detail: u32) {}
+    pub fn heartbeat() {}
+    pub fn clock_event(_thread: u64) {}
+    pub fn switched(_previous: u64, _next: u64, _reason: u32) {}
+}
+
+#[cfg(target_arch = "arm")]
+pub(crate) fn initialize() {
+    backend::initialize();
+}
+
+pub use backend::{available, clock_event, heartbeat, stage, switched};

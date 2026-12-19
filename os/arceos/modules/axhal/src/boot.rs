@@ -117,6 +117,9 @@ pub fn boot_entropy() -> Option<[u8; 32]> {
     }
 }
 
+/// Optional independent observer; absent on host-test and ordinary platforms.
+#[cfg(not(any(test, feature = "host-test")))]
+pub use axplat_dyn::boot_monitor as monitor;
 #[cfg(not(any(test, feature = "host-test")))]
 pub use axplat_dyn::boot_resources;
 #[cfg(not(any(test, feature = "host-test")))]
@@ -127,3 +130,13 @@ pub use axplat_dyn::deferred_boot_console_failure;
 pub use axplat_dyn::reclaimed_initramfs;
 #[cfg(not(any(test, feature = "host-test")))]
 pub use axplat_dyn::{ExecutionSnapshot, HandoffError, PhysicalRange};
+#[cfg(any(test, feature = "host-test"))]
+pub mod monitor {
+    pub const fn available() -> bool {
+        false
+    }
+    pub fn stage(_stage: u32, _detail: u32) {}
+    pub fn heartbeat() {}
+    pub fn clock_event(_thread: u64) {}
+    pub fn switched(_previous: u64, _next: u64, _reason: u32) {}
+}

@@ -1,0 +1,213 @@
+/* Independent board observer, not an ARM9 kernel. No allocation or SD access. */
+#include <stdint.h>
+
+#define WORDS 192u
+#define SHARED ((volatile uint32_t *)0x23ef1000u)
+#define MAILBOX ((volatile uint32_t *)0x23ef0000u)
+#define TICKS_PER_SECOND (67027964u / 1024u)
+
+struct watch { uint32_t beat, sequence, changed, irq_at_change; int started; };
+
+/* Pure decision logic also compiled into the host boundary check. */
+int monitor_watch(struct watch *w, uint32_t now, uint32_t beat,
+                  uint32_t sequence, uint32_t irq, uint32_t buttons) {
+    if ((buttons & 12u) == 12u) return 1;
+    if (beat != w->beat || (!w->started && sequence != w->sequence)) {
+        w->beat = beat; w->sequence = sequence; w->changed = now;
+        w->irq_at_change = irq;
+        if (beat) w->started = 1;
+    }
+    uint32_t limit = (w->started ? 20u : 60u) * TICKS_PER_SECOND;
+    return (uint32_t)(now - w->changed) >= limit ? (w->started ? 2 : 3) : 0;
+}
+
+#ifndef MONITOR_HOST_CHECK
+static uint32_t frozen[WORDS];
+static uint32_t bottom[2];
+static uint32_t partial;
+static void drain(void) {
+    uint32_t zero = 0;
+    __asm__ volatile("mcr p15,0,%0,c7,c10,4" :: "r"(zero) : "memory");
+}
+static uint16_t timer_read(unsigned word) {
+    return ((volatile uint16_t *)0x10003000u)[word];
+}
+static void timer_write(unsigned word, uint16_t value) {
+    ((volatile uint16_t *)0x10003000u)[word] = value;
+}
+static uint32_t now(void) {
+    uint16_t hi, lo, again;
+    do { hi = timer_read(2); lo = timer_read(0); again = timer_read(2); }
+    while (hi != again);
+    return ((uint32_t)hi << 16) | lo;
+}
+static uint32_t keys(void) {
+    return ~(uint32_t)*(volatile uint16_t *)0x10146000u & 0xfffu;
+}
+static int valid_bottom(uint32_t address) {
+    return !(address & 3u) && address >= 0x18000000u && address <= 0x18600000u - 320u * 240u * 3u;
+}
+
+/* Five columns per glyph, least-significant bit at the top. */
+static const uint8_t font[36][5] = {
+ {0x3e,0x51,0x49,0x45,0x3e},{0,0x42,0x7f,0x40,0},{0x42,0x61,0x51,0x49,0x46},
+ {0x21,0x41,0x45,0x4b,0x31},{0x18,0x14,0x12,0x7f,0x10},{0x27,0x45,0x45,0x45,0x39},
+ {0x3c,0x4a,0x49,0x49,0x30},{1,0x71,9,5,3},{0x36,0x49,0x49,0x49,0x36},
+ {6,0x49,0x49,0x29,0x1e},
+ {0x7e,0x11,0x11,0x11,0x7e},{0x7f,0x49,0x49,0x49,0x36},
+ {0x3e,0x41,0x41,0x41,0x22},{0x7f,0x41,0x41,0x22,0x1c},
+ {0x7f,0x49,0x49,0x49,0x41},{0x7f,9,9,9,1},
+ {0x3e,0x41,0x49,0x49,0x7a},{0x7f,8,8,8,0x7f},
+ {0,0x41,0x7f,0x41,0},{0x20,0x40,0x41,0x3f,1},
+ {0x7f,8,0x14,0x22,0x41},{0x7f,0x40,0x40,0x40,0x40},
+ {0x7f,2,0x0c,2,0x7f},{0x7f,4,8,0x10,0x7f},
+ {0x3e,0x41,0x41,0x41,0x3e},{0x7f,9,9,9,6},
+ {0x3e,0x41,0x51,0x21,0x5e},{0x7f,9,0x19,0x29,0x46},
+ {0x46,0x49,0x49,0x49,0x31},{1,1,0x7f,1,1},
+ {0x3f,0x40,0x40,0x40,0x3f},{0x1f,0x20,0x40,0x20,0x1f},
+ {0x3f,0x40,0x38,0x40,0x3f},{0x63,0x14,8,0x14,0x63},
+ {7,8,0x70,8,7},{0x61,0x51,0x49,0x45,0x43}
+};
+static uint8_t column(char c, unsigned x) {
+    if (c >= '0' && c <= '9') return font[(unsigned)(c-'0')][x];
+    if (c >= 'A' && c <= 'Z') return font[10u+(unsigned)(c-'A')][x];
+    if (c == ':') return x == 2 ? 0x24 : 0;
+    if (c == '-') return 8;
+    if (c == '=') return 0x14;
+    if (c == '/') return (uint8_t)(0x40u >> x);
+    return 0;
+}
+static void pixel(unsigned x, unsigned y) {
+    if (x >= 320 || y >= 240) return;
+    uint32_t offset = (x * 240u + 239u - y) * 3u;
+    for (unsigned b = 0; b < 2; ++b) {
+        if (b && bottom[1] == bottom[0]) continue;
+        volatile uint8_t *out = (volatile uint8_t *)(bottom[b] + offset);
+        out[0] = 255; out[1] = 255; out[2] = 255;
+    }
+}
+static void text(unsigned row, unsigned col, const char *s) {
+    while (*s && col < 26) {
+        for (unsigned x=0;x<5;++x) {
+            uint8_t bits=column(*s,x);
+            for (unsigned y=0;y<7;++y) if (bits & (1u<<y)) {
+                pixel(col*12+x*2,row*16+y*2); pixel(col*12+x*2+1,row*16+y*2);
+                pixel(col*12+x*2,row*16+y*2+1); pixel(col*12+x*2+1,row*16+y*2+1);
+            }
+        }
+        ++s; ++col;
+    }
+}
+static void hex(unsigned row, unsigned col, uint32_t value) {
+    char s[9];
+    for (unsigned i=0;i<8;++i) s[i]="0123456789ABCDEF"[(value>>(28-i*4))&15];
+    s[8]=0; text(row,col,s);
+}
+static void field(unsigned row, const char *name, uint32_t value) {
+    text(row,0,name); hex(row,9,value);
+}
+static void pair(unsigned row, const char *name, uint32_t hi, uint32_t lo) {
+    text(row,0,name); hex(row,5,hi); text(row,13,":"); hex(row,14,lo);
+}
+static void draw(unsigned page, unsigned reason, int irq_live) {
+    for (unsigned b=0;b<2;++b) {
+        if (b && bottom[1]==bottom[0]) continue;
+        volatile uint32_t *out=(volatile uint32_t *)bottom[b];
+        for (unsigned i=0;i<320u*240u*3u/4u;++i) out[i]=0;
+    }
+    text(0,0,"ARM9 V33 FROZEN LOG");
+    if (page == 0) {
+        text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
+        text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
+        field(3,"STAGE",frozen[5]); field(4,"BEAT",frozen[6]); field(5,"TIMER",frozen[7]);
+        field(6,"SWITCH",frozen[8]);
+        pair(7,"PREV",frozen[10],frozen[9]); pair(8,"NEXT",frozen[12],frozen[11]);
+        pair(9,"IRQ",frozen[14],frozen[13]); field(10,"CPSR OLD",frozen[15]);
+        field(11,"LAST SEQ",frozen[4]);
+        text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
+        text(13,0,"LEFT/RIGHT EVENT PAGES"); text(14,0,"PHOTO BEFORE POWER OFF");
+    } else {
+        field(1,"PAGE",page);
+        for (unsigned item=0;item<4;++item) {
+            unsigned back=(page-1)*4+item, row=2+item*3;
+            uint32_t seq=frozen[4]-back;
+            unsigned slot=64+(seq&31)*4;
+            if (frozen[4]<=back || frozen[slot]!=seq) { text(row,0,"EMPTY OR INCOMPLETE"); continue; }
+            text(row,0,"SEQ");hex(row,4,seq);text(row+1,0,"TAG");hex(row+1,4,frozen[slot+1]);
+            text(row+2,0,"A");hex(row+2,2,frozen[slot+2]);text(row+2,12,"B");hex(row+2,14,frozen[slot+3]);
+        }
+        text(14,0,"LEFT/RIGHT  PHOTO NOW");
+    }
+    drain();
+}
+static void capture(void) {
+    SHARED[2]=1;drain();partial=1;
+    for (unsigned attempt=0;attempt<3;++attempt) {
+        uint32_t before=SHARED[20];
+        for (unsigned i=0;i<WORDS;++i) frozen[i]=SHARED[i];
+        drain();
+        if (!(before&1) && before==SHARED[20]) { partial=0;break; }
+    }
+}
+void boot_monitor_arm9_init(void) {
+    uint32_t control;
+    __asm__ volatile("mrc p15,0,%0,c1,c0,0" : "=r"(control));
+    /* Never clear unknown dirty firmware caches to make the monitor appear live. */
+    SHARED[19]=control;
+    if (control&5u) { SHARED[0]=0xbad00001u;drain();return; }
+    bottom[0]=MAILBOX[3];bottom[1]=MAILBOX[6];
+    if (!valid_bottom(bottom[0])) { SHARED[0]=0xbad00002u;drain();return; }
+    if (!valid_bottom(bottom[1])) bottom[1]=bottom[0];
+    for (unsigned i=0;i<WORDS;++i) SHARED[i]=0;
+    SHARED[19]=control;SHARED[1]=1;
+    timer_write(1,0);timer_write(3,0);timer_write(0,0);timer_write(2,0);
+    timer_write(3,0x84);timer_write(1,0x83);
+    drain();SHARED[0]=0x31474d42u;drain();
+}
+void boot_monitor_arm9_run(void) {
+    if (SHARED[0]!=0x31474d42u) for (;;) __asm__ volatile("nop");
+    struct watch watch={0,0,now(),0,0};
+    unsigned reason=0,page=0;int irq_live=0;
+    uint32_t previous_keys=0, redraw=0;
+    for (;;) {
+        uint32_t stamp=now(),buttons=keys();
+        if (!reason) {
+            reason=(unsigned)monitor_watch(&watch,stamp,SHARED[6],SHARED[4],SHARED[7],buttons);
+            if (reason) { irq_live=SHARED[7]!=watch.irq_at_change;capture();draw(0,reason,irq_live);redraw=stamp; }
+        } else {
+            unsigned old=page;
+            if ((buttons&0x10) && !(previous_keys&0x10)) page=page==8 ? 0 : page+1;
+            if ((buttons&0x20) && !(previous_keys&0x20)) page=page==0 ? 8 : page-1;
+            if (page!=old || (uint32_t)(stamp-redraw)>TICKS_PER_SECOND) {
+                draw(page,reason,irq_live);redraw=stamp;
+            }
+        }
+        previous_keys=buttons;
+        while ((uint32_t)(now()-stamp)<TICKS_PER_SECOND/100u) {
+            for (unsigned pause=0;pause<1000;++pause) __asm__ volatile("nop");
+        }
+    }
+}
+#else
+#include <assert.h>
+int main(void) {
+    struct watch w={0,0,0,0,0};
+    assert(!monitor_watch(&w,100,0,1,0,0));
+    assert(!monitor_watch(&w,200,1,1,2,0));
+    assert(!monitor_watch(&w,200+19*TICKS_PER_SECOND,1,1,50,0));
+    assert(monitor_watch(&w,200+20*TICKS_PER_SECOND,1,1,60,0)==2);
+    assert(!monitor_watch(&w,300+20*TICKS_PER_SECOND,2,2,61,0));
+    assert(monitor_watch(&w,301+20*TICKS_PER_SECOND,2,2,61,12)==1);
+    struct watch early={0,0,0,0,0};
+    assert(monitor_watch(&early,60*TICKS_PER_SECOND,0,0,0,0)==3);
+    struct watch progress={0,0,0,0,0};
+    assert(!monitor_watch(&progress,59*TICKS_PER_SECOND,0,1,0,0));
+    assert(!monitor_watch(&progress,61*TICKS_PER_SECOND,0,1,0,0));
+    assert(monitor_watch(&progress,119*TICKS_PER_SECOND,0,1,0,0)==3);
+    assert(!monitor_watch(&w,302+20*TICKS_PER_SECOND,3,3,62,1));
+    struct watch wrap={1,1,0xfffffff0u,0,1};
+    assert(!monitor_watch(&wrap,100,1,1,0,0));
+    assert(monitor_watch(&wrap,20*TICKS_PER_SECOND,1,1,0,0)==2);
+    return 0;
+}
+#endif
