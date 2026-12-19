@@ -696,14 +696,15 @@ impl<R: TtyRead, W: TtyWrite> LineDiscipline<R, W> {
         } else {
             let vtime = term.special_char(VTIME);
             if vtime > 0 {
-                todo!();
+                // The stream read owner handles the request/inter-byte timer.
+                // Each attempt transfers currently available bytes, allowing
+                // the owner to accumulate MIN bytes without holding this lock.
+                1
+            } else {
+                term.special_char(VMIN) as usize
             }
-            term.special_char(VMIN) as usize
-        };
-
-        if buf.len() < vmin {
-            return Err(StarryError::WouldBlock);
         }
+        .min(buf.len());
 
         let available = self.buf_rx.occupied_len();
         if available == 0 {

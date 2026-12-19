@@ -325,12 +325,10 @@ impl File {
 
 impl File {
     fn node_flags(&self) -> NodeFlags {
-        self.device
-            .as_ref()
-            .map_or_else(
-                || self.inner.location().flags(),
-                |device| device.driver.flags(),
-            )
+        self.device.as_ref().map_or_else(
+            || self.inner.location().flags(),
+            |device| device.driver.flags(),
+        )
     }
 
     fn is_blocking(&self) -> bool {
@@ -372,6 +370,19 @@ impl FileLike for File {
 
     fn read(&self, dst: &mut IoDst) -> StarryResult<usize> {
         let inner = self.inner();
+        if let Some(device) = &self.device {
+            // Keep descriptor access validation ahead of device-specific waits.
+            inner.access(FileFlags::READ)?;
+            if let Some(result) =
+                device
+                    .driver
+                    .read_stream(dst.remaining_mut(), self.nonblocking(), &mut || {
+                        Ok(inner.read(&mut *dst)?)
+                    })
+            {
+                return result;
+            }
+        }
         if likely(self.is_blocking()) {
             Ok(inner.read(dst)?)
         } else {
@@ -388,7 +399,8 @@ impl FileLike for File {
 
     fn write(&self, src: &mut IoSrc) -> StarryResult<usize> {
         let inner = self.inner();
-        let packet_record = if !self.is_blocking() && self.node_flags().contains(NodeFlags::PACKET) {
+        let packet_record = if !self.is_blocking() && self.node_flags().contains(NodeFlags::PACKET)
+        {
             inner.access(FileFlags::WRITE)?;
             Some(Self::stage_packet_record(src)?)
         } else {

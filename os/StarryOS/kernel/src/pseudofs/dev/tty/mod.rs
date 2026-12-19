@@ -262,6 +262,69 @@ impl<R: TtyRead, W: TtyWrite> DeviceDriver for Tty<R, W> {
         }
     }
 
+    fn read_stream(
+        &self,
+        capacity: usize,
+        nonblocking: bool,
+        read_once: &mut dyn FnMut() -> StarryResult<usize>,
+    ) -> Option<StarryResult<usize>> {
+        use core::time::Duration;
+
+        use linux_raw_sys::general::{VMIN, VTIME};
+
+        use crate::task::future::{UserWaitOutcome, block_on_user_timeout, poll_io};
+
+        let term = self.terminal.load_termios();
+        let deciseconds = term.special_char(VTIME);
+        if self.is_ptm || self.output_only || term.canonical() || deciseconds == 0 {
+            return None;
+        }
+        if capacity == 0 {
+            return Some(Ok(0));
+        }
+
+        // Deadline and byte count belong to this read, never to the shared TTY.
+        // No line-discipline or termios lock survives the wait. The existing
+        // poll future registers then rechecks, and drops registrations on exit.
+        let minimum = (term.special_char(VMIN) as usize).min(capacity);
+        let interval = Duration::from_millis(u64::from(deciseconds) * 100);
+        let task = current_user_task();
+        let mut transferred = 0;
+        loop {
+            // MIN=0 starts at read entry; MIN>0 starts after the first byte and
+            // restarts after each successful transfer (the inter-byte timer).
+            let timeout = (minimum == 0 || transferred != 0).then_some(interval);
+            let result = block_on_user_timeout(
+                &task,
+                timeout,
+                poll_io(self, IoEvents::IN, nonblocking, &mut *read_once),
+            );
+            match result {
+                UserWaitOutcome::Ready(Ok(count)) => {
+                    transferred += count;
+                    if count == 0 || nonblocking || transferred >= minimum {
+                        return Some(Ok(transferred));
+                    }
+                }
+                UserWaitOutcome::Ready(Err(error)) => {
+                    return Some(if transferred == 0 {
+                        Err(error)
+                    } else {
+                        Ok(transferred)
+                    });
+                }
+                UserWaitOutcome::TimedOut => return Some(Ok(transferred)),
+                UserWaitOutcome::Interrupted => {
+                    return Some(if transferred == 0 {
+                        Err(StarryError::Interrupted)
+                    } else {
+                        Ok(transferred)
+                    });
+                }
+            }
+        }
+    }
+
     fn read_at(&self, buf: &mut [u8], _offset: u64) -> VfsResult<usize> {
         if self.output_only {
             return if buf.is_empty() {

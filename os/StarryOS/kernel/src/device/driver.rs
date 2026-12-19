@@ -27,6 +27,22 @@ pub trait DeviceDriver: Send + Sync {
 
     /// Reads data from the device at the specified offset.
     fn read_at(&self, buf: &mut [u8], offset: u64) -> VfsResult<usize>;
+    /// Optionally owns one stream read's waiting policy.
+    ///
+    /// `read_once` performs one authorized, non-blocking transfer and advances
+    /// the caller's destination. It must not be retained. Returning `None`
+    /// leaves ordinary readiness waiting to the file wrapper. An override
+    /// reports the total transferred count, preserves partial progress on
+    /// interruption, and must respect `nonblocking` without sleeping.
+    fn read_stream(
+        &self,
+        _capacity: usize,
+        _nonblocking: bool,
+        _read_once: &mut dyn FnMut() -> crate::StarryResult<usize>,
+    ) -> Option<crate::StarryResult<usize>> {
+        None
+    }
+
     /// Writes data to the device at the specified offset.
     fn write_at(&self, buf: &[u8], offset: u64) -> VfsResult<usize>;
     /// Manipulates the underlying device parameters of special files.
