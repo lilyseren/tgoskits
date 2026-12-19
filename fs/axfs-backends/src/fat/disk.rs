@@ -256,11 +256,13 @@ impl SeekableDiskState {
 #[cfg(test)]
 mod tests {
     use alloc::{sync::Arc, vec::Vec};
+    use core::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
     use super::*;
 
     struct MemoryBlockDevice {
+        reads: Arc<AtomicUsize>,
         storage: Arc<Mutex<Vec<u8>>>,
         fail_flush: bool,
         read_only: bool,
@@ -296,6 +298,7 @@ mod tests {
         }
 
         fn read_block(&mut self, block_id: u64, buf: &mut [u8]) -> FsBlockResult<()> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
             let offset = block_id as usize * 512;
             buf.copy_from_slice(&self.storage.lock().unwrap()[offset..offset + buf.len()]);
             Ok(())
@@ -323,6 +326,43 @@ mod tests {
         }
     }
 
+    // FAT entries are four-byte reads; one sector must not incur 128 I/Os.
+    #[test]
+    fn partial_reads_reuse_a_sector_and_writes_cannot_leave_stale_bytes() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let device = MemoryBlockDevice {
+            storage: Arc::new(Mutex::new(vec![7; 1024])),
+            reads: reads.clone(),
+            fail_flush: false,
+            read_only: false,
+        };
+        let mut disk = SeekableDisk::new(Box::new(device), BlockRegion::from_num_blocks(2));
+        for _ in 0..128 {
+            let mut entry = [0; 4];
+            assert_eq!(disk.read(&mut entry).unwrap(), 4);
+            assert_eq!(entry, [7; 4]);
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        disk.set_position(0).unwrap();
+        disk.write(&[9; 512]).unwrap();
+        disk.set_position(0).unwrap();
+        let mut entry = [0; 4];
+        disk.read(&mut entry).unwrap();
+        assert_eq!(entry, [9; 4]);
+        disk.set_position(0).unwrap();
+        disk.write(b"FAT!").unwrap();
+        disk.set_position(0).unwrap();
+        disk.read(&mut entry).unwrap();
+        assert_eq!(&entry, b"FAT!");
+        disk.flush().unwrap();
+        disk.set_position(512).unwrap();
+        disk.read(&mut entry).unwrap();
+        assert_eq!(entry, [7; 4]);
+        disk.set_position(0).unwrap();
+        disk.read(&mut entry).unwrap();
+        assert_eq!(&entry, b"FAT!");
+    }
+
     #[test]
     fn probe_uses_the_selected_volume_and_reports_its_persistent_serial() {
         use super::super::probe;
@@ -338,6 +378,7 @@ mod tests {
             boot[serial..serial + 4].copy_from_slice(&0xdead_beefu32.to_le_bytes());
             let mut device = MemoryBlockDevice {
                 storage: Arc::new(Mutex::new(storage)),
+                reads: Arc::new(AtomicUsize::new(0)),
                 fail_flush: false,
                 read_only: true,
             };
@@ -357,6 +398,7 @@ mod tests {
         let storage = Arc::new(Mutex::new(vec![0; 512]));
         let device = MemoryBlockDevice {
             storage: storage.clone(),
+            reads: Arc::new(AtomicUsize::new(0)),
             fail_flush: false,
             read_only: false,
         };
@@ -373,6 +415,7 @@ mod tests {
         let storage = Arc::new(Mutex::new(vec![0; 512]));
         let device = MemoryBlockDevice {
             storage: storage.clone(),
+            reads: Arc::new(AtomicUsize::new(0)),
             fail_flush: true,
             read_only: false,
         };
@@ -390,6 +433,7 @@ mod tests {
         let region = BlockRegion::from_num_blocks(4096);
         let device = MemoryBlockDevice {
             storage: storage.clone(),
+            reads: Arc::new(AtomicUsize::new(0)),
             fail_flush: false,
             read_only: false,
         };
@@ -401,6 +445,7 @@ mod tests {
             &axfs_ng_vfs::VfsDomain::new(),
             Box::new(MemoryBlockDevice {
                 storage: storage.clone(),
+                reads: Arc::new(AtomicUsize::new(0)),
                 fail_flush: false,
                 read_only: false,
             }),
@@ -432,6 +477,7 @@ mod tests {
         let mut disk = SeekableDisk::new(
             Box::new(MemoryBlockDevice {
                 storage: storage.clone(),
+                reads: Arc::new(AtomicUsize::new(0)),
                 fail_flush: false,
                 read_only: false,
             }),
@@ -445,6 +491,7 @@ mod tests {
                 &axfs_ng_vfs::VfsDomain::new(),
                 Box::new(MemoryBlockDevice {
                     storage: storage.clone(),
+                    reads: Arc::new(AtomicUsize::new(0)),
                     fail_flush: false,
                     read_only,
                 }),
