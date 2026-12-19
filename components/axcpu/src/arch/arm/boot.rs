@@ -157,5 +157,9 @@ pub unsafe fn enable_data_cache() -> bool {
         core::arch::asm!("mcr p15, 0, {v}, c1, c0, 0", v=in(reg) control, options(nostack));
     }
     super::barrier::instruction_sync();
+    assert!(
+        super::cache::data_cache_enabled(),
+        "MP11 SCTLR.C did not remain enabled"
+    );
     true
 }

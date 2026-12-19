@@ -445,3 +445,16 @@ SCU physical registers stay in the board FIRM shim, not the ARM32 backend.
 The original v26 kernel ELF and enabled runtime D-cache remain unchanged.
 This closes a missing handoff contract; the random-hang cause is not confirmed.
 See docs/design/old3ds-scu-handoff.md for ownership, rollback and actual evidence.
+
+
+### ARM32 uniprocessor RAM cache policy comparison (v28, hardware pending)
+
+The user reports v27 still hangs; SCU handoff is not a confirmed explanation.
+v28 compares cached Normal RAM using TEX=000/C=B=1 (ARMv6 UP write-back)
+against v27's TEX=001/C=B=1 (write-back/write-allocate). Device and Normal-NC
+encodings are retained for registers and scanout. Page-table/TLB/DMA/text
+publication remains mandatory. After the existing cache-enable ISB, read
+SCTLR.C back and panic on failure; do not add recurring diagnostic output.
+There is no PLL or CPU-frequency change. The old cache-off v13 baseline has
+not been retested in the current session. This is controlled hardware diagnosis,
+not a proven hang repair; see docs/design/armv6k-cache-policy-v28.md.

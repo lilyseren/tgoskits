@@ -68,11 +68,12 @@ impl PageTableEntry for Pte {
             return Self(address | if is_huge { Self::RETAINED_SECTION } else { 0 });
         }
         let ap = Self::permission(config);
-        let tex = if config.contains(MappingFlags::DEVICE) {
-            0
-        } else {
-            1
-        };
+        // Use the ARMv6 uniprocessor write-back encoding for cached RAM:
+        // TEX=000, C=1, B=1. Normal-NC still needs TEX=001, C=B=0;
+        // Device keeps TEX=C=B=0. Do not change device/scanout attributes.
+        let tex = u32::from(
+            !config.contains(MappingFlags::DEVICE) && config.contains(MappingFlags::UNCACHED),
+        );
         let cb = if config.intersects(MappingFlags::DEVICE | MappingFlags::UNCACHED) {
             0
         } else {
