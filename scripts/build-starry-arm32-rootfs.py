@@ -7,9 +7,29 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTERNAL = ROOT / 'apps/starry/rootfs/arm32'
+
+
+def verify_rootfs_archive(path):
+    """Check delivered contents, not just successful package-build stamps."""
+    required = ['bin/bash', 'usr/bin/weston', 'usr/bin/weston-terminal',
+                'usr/bin/starry-terminal', 'usr/bin/fastfetch', 'usr/bin/nano',
+                'root/weston.sh', 'usr/lib/libweston-16/fbdev-backend.so']
+    with tarfile.open(path, 'r:*') as archive:
+        members = {item.name.removeprefix('./'): item for item in archive}
+        for name in required:
+            item = members.get(name)
+            if item is None or not item.isfile() or (not name.endswith('.so') and not item.mode & 0o111):
+                raise ValueError('Rootfs missing executable artifact: /' + name)
+        bash = archive.extractfile(members['bin/bash']).read(52)
+        if (len(bash) != 52 or bash[:7] != b'\x7fELF\x01\x01\x01'
+                or int.from_bytes(bash[18:20], 'little') != 40
+                or not int.from_bytes(bash[36:40], 'little') & 0x400):
+            raise ValueError('Rootfs /bin/bash is not ARM ELF32 hard-float')
+    print('Rootfs archive verified: Bash, desktop, terminal, backend and utilities')
 
 
 def main():
@@ -40,6 +60,8 @@ def main():
     config = (output / '.config').read_text()
     for required in ['BR2_arm11mpcore=y', 'BR2_ARM_EABIHF=y', 'BR2_ARM_FPU_VFPV2=y',
                      'BR2_TOOLCHAIN_BUILDROOT_GLIBC=y', 'BR2_INIT_NONE=y',
+                     'BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y', 'BR2_PACKAGE_BASH=y',
+                     'BR2_SYSTEM_BIN_SH_BASH=y',
                      'BR2_PACKAGE_STARRY_TERMINAL=y', 'BR2_PACKAGE_STARRY_FASTFETCH=y',
                      'BR2_PACKAGE_WESTON=y']:
         if required + '\n' not in config:
@@ -50,6 +72,7 @@ def main():
     subprocess.run(command, env=env, check=True)
     images = output / 'images'
     images.mkdir(exist_ok=True)
+    verify_rootfs_archive(images / 'rootfs.tar')
     package_info = subprocess.check_output(
         command + ['--no-print-directory', '-s', 'show-info'], env=env, text=True)
     package_info = json.loads(package_info)

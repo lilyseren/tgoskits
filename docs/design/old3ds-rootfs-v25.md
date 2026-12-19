@@ -1,5 +1,9 @@
 # 自有源码 rootfs v25 交付记录
 
+后续勘误：实机和交付镜像复核确认 v25 未包含 /bin/bash，不能按原说明完成
+进入 SD Bash。原因是 Bash 的 BusyBox 前置配置未开启，Kconfig 静默取消了
+Bash 选项；v29 修复配置并检查实际归档与镜像内容。本页保留原交付摘要。
+
 完整 Buildroot2026.11 源码构建通过；glibc2.44、GCC15.3、Weston16、
 Fastfetch2.72、Nano9.2、BusyBox1.38，以及原自有触摸/PTY 前端。
 没有导入 3DS Linux 二进制。软件版本与依赖清单在交付 JSON 中。
