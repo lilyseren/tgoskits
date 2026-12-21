@@ -9,8 +9,11 @@ if [ "$(cat "$bind")" != 1 ]; then
     echo "The screen is already released; restore the text console before starting Weston." >&2
     exit 1
 fi
+# Save terminal-wide state in the parent, which also survives child aborts.
+saved_tty=$(stty -g)
 export XDG_RUNTIME_DIR=/tmp/weston-runtime
-mkdir -p "$XDG_RUNTIME_DIR"
+export XDG_CACHE_HOME=/tmp/starry-cache
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME/fontconfig"
 chmod 700 "$XDG_RUNTIME_DIR"
 printf 'Starting desktop; Ctrl+Alt+Q returns to the text terminal.\n'
 # A failed release on an older kernel must stop startup before any drawing.
@@ -22,6 +25,7 @@ cleanup() {
         kill -TERM "$child" 2>/dev/null || :
         wait "$child" 2>/dev/null || :
     fi
+    stty "$saved_tty" || printf 'Failed to restore terminal settings.\n' >&2
     printf '1\n' > "$bind"
 }
 trap cleanup EXIT

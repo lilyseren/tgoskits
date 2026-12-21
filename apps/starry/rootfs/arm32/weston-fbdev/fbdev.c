@@ -59,7 +59,7 @@ struct fbdev_backend {
 	struct wl_event_source *input, *escape_timer;
 	struct weston_binding *quit_binding;
 	struct termios saved_termios;
-	int saved_flags, fd;
+	int tty_fd, fd;
 	bool seat_ready, keyboard_ready, tty_ready, head_ready;
 	void *pixels;
 	size_t size;
@@ -205,12 +205,12 @@ static void quit_desktop(struct weston_keyboard *keyboard, const struct timespec
 static int input_init(struct fbdev_backend *b)
 {
 	struct wl_event_loop *loop=wl_display_get_event_loop(b->compositor->wl_display);
-	if (tcgetattr(STDIN_FILENO,&b->saved_termios)<0) return -1;
-	b->saved_flags=fcntl(STDIN_FILENO,F_GETFL); if (b->saved_flags<0) return -1;
+	/* A new open file description keeps O_NONBLOCK out of the parent shell. */
+	b->tty_fd=open("/dev/tty",O_RDWR|O_NONBLOCK|O_CLOEXEC);
+	if (b->tty_fd<0 || tcgetattr(b->tty_fd,&b->saved_termios)<0) return -1;
 	struct termios raw=b->saved_termios; cfmakeraw(&raw);
-	if (tcsetattr(STDIN_FILENO,TCSANOW,&raw)<0) return -1;
+	if (tcsetattr(b->tty_fd,TCSANOW,&raw)<0) return -1;
 	b->tty_ready=true;
-	if (fcntl(STDIN_FILENO,F_SETFL,b->saved_flags|O_NONBLOCK)<0) return -1;
 	weston_seat_init(&b->seat,b->compositor,"tty-input"); b->seat_ready=true;
 	if (weston_seat_init_keyboard(&b->seat,NULL)<0) return -1;
 	b->keyboard_ready=true;
@@ -218,7 +218,7 @@ static int input_init(struct fbdev_backend *b)
 	notify_keyboard_focus_in(&b->seat,&keys,STATE_UPDATE_AUTOMATIC); wl_array_release(&keys);
 	b->escape_timer=wl_event_loop_add_timer(loop,escape_timeout,b);
 	if (!b->escape_timer) return -1;
-	b->input=wl_event_loop_add_fd(loop,STDIN_FILENO,WL_EVENT_READABLE,stdin_event,b);
+	b->input=wl_event_loop_add_fd(loop,b->tty_fd,WL_EVENT_READABLE,stdin_event,b);
 	return b->input ? 0 : -1;
 }
 static int finish_frame(void *data)
@@ -319,9 +319,9 @@ static void fbdev_destroy(struct weston_backend *base)
 	if (b->keyboard_ready) notify_keyboard_focus_out(&b->seat);
 	if (b->seat_ready) weston_seat_release(&b->seat);
 	if (b->tty_ready) {
-		tcsetattr(STDIN_FILENO,TCSANOW,&b->saved_termios);
-		fcntl(STDIN_FILENO,F_SETFL,b->saved_flags);
+		tcsetattr(b->tty_fd,TCSANOW,&b->saved_termios);
 	}
+	if (b->tty_fd>=0) close(b->tty_fd);
 	if (b->head_ready) weston_head_release(&b->head);
 	if (b->pixels && b->pixels!=MAP_FAILED) munmap(b->pixels,b->size);
 	if (b->fd>=0) close(b->fd);
@@ -334,7 +334,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *compositor,struct we
 	struct weston_fbdev_backend_config *config=(void *)base;
 	if (compositor->renderer || config->renderer!=WESTON_RENDERER_PIXMAN) return -1;
 	struct fbdev_backend *b=calloc(1,sizeof(*b)); if (!b) return -1;
-	b->fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.shutdown=fbdev_shutdown; b->base.create_output=output_create;
+	b->fd=-1; b->tty_fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.shutdown=fbdev_shutdown; b->base.create_output=output_create;
 	b->base.supported_presentation_clocks=WESTON_PRESENTATION_CLOCKS_SOFTWARE;
 	wl_list_insert(&compositor->backend_list,&b->base.link);
 	if (framebuffer_init(b,config->device ? config->device : "/dev/fb0")<0 ||
