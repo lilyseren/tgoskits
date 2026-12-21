@@ -44,7 +44,7 @@ Linux 6.12 基准：[timerfd 实现](https://github.com/torvalds/linux/blob/v6.1
 
 原 `cargo xtask starry build --arch arm --target armv6k-none-eabi --config os/StarryOS/configs/board/qemu-realview-eb-armv6k-fb.toml --smp 1` 最终构建通过，日志 v34-qemu-final-limit-build.log。qemu-v34-final 同一次启动依次运行直接 ABI probe、原 glibc Bash 的 `true & wait`、Weston 16 与 Wayland Terminal。得到 ARM32_ABI_PROBE_PASS、__BASH_JOB_DONE__。观察到真实窗口，键盘输入 AAAABBBB 显示正确；终端命令创建的证明文件在 Ctrl+Alt+Q 后从原 Bash 读回，GUI_INPUT_AND_CTRL_ALT_Q_PASS，Weston 退出码 0，无父 Bash SIGSEGV。
 
-QEMU 使用真实 PL011/UART 传输和原 PTY 前端、合成保留 framebuffer。直接启动实际 fbdev backend 验证图形；不把它记作实机 `./weston.sh` 的 fbcon 所有权交接验证。没有使用 ARM9 调试 wrapper 修改最终镜像资源限制。
+QEMU 使用真实 PL011/UART 传输和原 PTY 前端、合成保留 framebuffer。直接启动实际 fbdev backend 验证图形；不把它记作实机 `./weston.sh` 的 fbcon 所有权交接验证。没有使用调试 wrapper 修改最终镜像资源限制。
 
 ### 4.2 静态检查与未完成项
 
@@ -62,5 +62,15 @@ QEMU 使用真实 PL011/UART 传输和原 PTY 前端、合成保留 framebuffer�
 | timerfd_settime64/ARM 411 | [v6.12 timerfd.c](https://github.com/torvalds/linux/blob/v6.12/fs/timerfd.c) | 32 字节 time64 布局；输入错误优先于 flags/fd | sys_timerfd_settime → set_timer → 原 Timerfd | 无法确认 | 旧入口 ENOSYS，新入口直接设置通过；其他架构同函数错误优先级改变，未全矩阵验证 |
 | timerfd_gettime64/ARM 410 | [v6.12 timerfd.c](https://github.com/torvalds/linux/blob/v6.12/fs/timerfd.c) | time64 剩余时间写出 | sys_timerfd_gettime → 原 Timerfd/VM 输出 | 无法确认 | 旧入口 ENOSYS，新入口直接取值通过；标准门禁未执行 |
 | prlimit64/ARM 369，初始 NPROC | [v6.12 fork.c](https://github.com/torvalds/linux/blob/v6.12/kernel/fork.c) | 观察进程初始配额及继承；Linux 启动后设置非零配额 | sys_prlimit64 → update_process_limit → ProcessData 的 Rlimits | 部分正确 | 初始 0 的红例与最终非零 probe、Bash 后台/退出绿例；Starry 初始策略 unlimited，有限 NPROC 执行仍缺失，见 3.2 |
-| ugetrlimit/ARM 191，初始 NPROC | [v6.12 resource.c](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 原生 32 位值及 ULONG_MAX 无限映射 | sys_arm_getrlimit(legacy=false) → 同一 Rlimits | 无法确认 | 默认状态已修复；该旧入口无独立直接系统回归，不能由 prlimit64 结果替代 |
-| old_getrlimit/ARM 76，初始 NPROC | [v6.12 resource.c](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 老接口将无限限制截到 INT_MAX | 原始编号分派 → sys_arm_getrlimit(legacy=true) → 同一 Rlimits | 无法确认 | 默认状态已修复；原始 76 入口未做直接回归 |
+| ugetrlimit/ARM 191，初始 NPROC | [v6.12 sys.c](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 原生 32 位值及 ULONG_MAX 无限映射 | sys_arm_getrlimit(legacy=false) → 同一 Rlimits | 无法确认 | 默认状态已修复；该旧入口无独立直接系统回归，不能由 prlimit64 结果替代 |
+| old_getrlimit/ARM 76，初始 NPROC | [v6.12 sys.c](https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c) | 老接口将无限限制截到 INT_MAX | 原始编号分派 → sys_arm_getrlimit(legacy=true) → 同一 Rlimits | 无法确认 | 默认状态已修复；原始 76 入口未做直接回归 |
+
+## 5. 最终交付
+
+### 5.1 原构建产物
+
+Old 3DS SD 配置的 v34-old3ds-final-limit-build.log 完成，FIRM SHA-256 `c2103e6cf34f52e493b540fb157e0a5a5d32045fcb8cf43c12c673561be62cc8`，15718912 字节，hardware_confirmed=false。initramfs SHA-256 `80a0e2c0d9a3146c72d509baf77c7cd1655fb7dfbba5e0c48958dc0a2d48504e`；包含 rootfs-v34.img 启动路径和内置触摸校准。
+
+### 5.2 自建 rootfs
+
+256 MiB ext4 镜像 SHA-256 `a8cb1fb42ebf34adac16b637e5b266682ad73229aad93dab68bf923b29c03ef4`；ZIP SHA-256 `ba09f653e012fedacdc733fca381ff36079a5bf51b79dfaf586c7bf17bb1cb13`。实际 ext4 文件与 tar/构建目标逐项比对，e2fsck -fn 及 ZIP 全解压流校验通过。没有写入或改分区实机 SD。
