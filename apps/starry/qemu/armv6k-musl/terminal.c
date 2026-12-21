@@ -414,12 +414,20 @@ int main(int argc,char **argv) {
     fputs("\nStarryOS ARM32 terminal: original PTY + Bash\n",stdout);
     if(!count)fputs("No input device; serial input only.\n",stdout);
     for(;;) {
-        struct pollfd fds[2]={{.fd=master,.events=POLLIN|(tx_count?POLLOUT:0)},{.fd=0,.events=restore_stdin?POLLIN:0}};
-        int ready=poll(fds,2,16);
+        struct pollfd fds[18]={{.fd=master,.events=POLLIN|(tx_count?POLLOUT:0)},{.fd=0,.events=restore_stdin?POLLIN:0}};
+        for(int i=0;i<count;i++)fds[i+2]=(struct pollfd){.fd=inputs[i],.events=POLLIN};
+        int ready=poll(fds,(nfds_t)count+2,16);
         if(ready<0 && errno!=EINTR){perror("terminal poll");break;}
         for(int i=0;i<count;i++) {
-            struct event events[32];ssize_t bytes=read(inputs[i],events,sizeof(events));
-            if(bytes>0)for(size_t j=0;j<(size_t)bytes/sizeof(events[0]);j++)input_event(&events[j]);
+            if(!(fds[i+2].revents&POLLIN))continue;
+            /* Bound each pass, but drain bursts instead of adding a timed
+             * poll interval for every 32 queued hardware events. */
+            for(int batch=0;batch<16;batch++) {
+                struct event events[32];ssize_t bytes=read(inputs[i],events,sizeof(events));
+                if(bytes<0 && errno==EINTR){batch--;continue;}
+                if(bytes<=0)break;
+                for(size_t j=0;j<(size_t)bytes/sizeof(events[0]);j++)input_event(&events[j]);
+            }
         }
         if(fds[1].revents&POLLIN) {
             char input[128];ssize_t bytes=read(0,input,sizeof(input));
