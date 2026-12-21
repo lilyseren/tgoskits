@@ -33,9 +33,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 # Explicitly preserve stdin for the compositor's foreground TTY input adapter.
+# Keep the preceding attempt before Weston truncates its normal log.
+if [ -f /tmp/weston.log ]; then cp /tmp/weston.log /tmp/weston-previous.log; fi
+if [ -f /tmp/weston-clients.log ]; then cp /tmp/weston-clients.log /tmp/weston-clients-previous.log; fi
 exec 3<&0
 weston --backend=fbdev --renderer=pixman --config=/etc/xdg/weston/weston.ini \
-    --log=/tmp/weston.log "$@" <&3 3<&- &
+    --log=/tmp/weston.log "$@" <&3 3<&- > /tmp/weston-clients.log 2>&1 &
 child=$!
 exec 3<&-
 if wait "$child"; then result=0; else result=$?; fi
@@ -45,5 +48,7 @@ cleanup
 if [ "$result" -ne 0 ]; then
     printf 'Weston exited with status %s; recent log:\n' "$result" >&2
     tail -n 25 /tmp/weston.log >&2 || :
+    tail -n 8 /tmp/weston-clients.log >&2 || :
+    printf 'Full evidence: /tmp/weston.log and /tmp/weston-clients.log (previous attempt retained).\n' >&2
 fi
 exit "$result"

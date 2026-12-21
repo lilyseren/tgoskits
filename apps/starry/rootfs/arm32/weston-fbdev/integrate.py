@@ -23,6 +23,21 @@ changes = {
     'include/libweston/libweston.h': [
         ('\tWESTON_BACKEND_X11,\n', '\tWESTON_BACKEND_X11,\n\tWESTON_BACKEND_FBDEV,\n')],
     'libweston/compositor.c': [
+        ('view->is_mapped = true;\n\tweston_view_geometry_dirty_internal(view);', 'view->is_mapped = true;\n\tscene_surface("view-map",view->surface,view);\n\tweston_view_geometry_dirty_internal(view);'),
+
+        ('assert(surface->resource == NULL);', 'assert(surface->resource == NULL);\n\tscene_surface("surface-destroy",surface,NULL);'),
+        ('buffer = surface->pending.buffer_ref.buffer;', 'scene_surface("client-commit",surface,NULL);\n\tbuffer = surface->pending.buffer_ref.buffer;'),
+
+        ('WL_EXPORT void\nweston_view_unmap(', '#include "scene-trace.inc"\n\nWL_EXPORT void\nweston_view_unmap('),
+        ('weston_view_unmap(struct weston_view *view)\n{', 'weston_view_unmap(struct weston_view *view)\n{\n\tscene_surface("view-unmap",view->surface,view);'),
+        ('surface->is_mapped = true;\n\tsurface->compositor->view_list_needs_rebuild', 'surface->is_mapped = true;\n\tscene_surface("surface-map",surface,NULL);\n\tsurface->compositor->view_list_needs_rebuild'),
+        ('surface->is_mapped = false;\n\twl_list_for_each(view, &surface->views', 'surface->is_mapped = false;\n\tscene_surface("surface-unmap",surface,NULL);\n\twl_list_for_each(view, &surface->views'),
+        ('weston_view_destroy(struct weston_view *view)\n{', 'weston_view_destroy(struct weston_view *view)\n{\n\tscene_surface("view-destroy",view->surface,view);'),
+        ('/* First ref the incoming buffer, so we keep positive refcount */', 'scene_buffer(ref,buffer,type);\n\t/* First ref the incoming buffer, so we keep positive refcount */'),
+        ('\t\t\tpnode = weston_view_find_paint_node(view, output);', '\t\t\tscene_surface("invalid-scene-view",view->surface,view);\n\t\t\tpnode = weston_view_find_paint_node(view, output);'),
+        ('\tassert(!wl_list_empty(&output->paint_node_z_order_list) &&', '\tif (wl_list_empty(&output->paint_node_z_order_list))\n\t\tscene_dump(output);\n\tassert(!wl_list_empty(&output->paint_node_z_order_list) &&'),
+        ('bool was_mapped = view->is_mapped;', 'bool was_mapped = view->is_mapped;\n\tscene_surface("view-layer-change",view->surface,view);'),
+
         ('\t[WESTON_BACKEND_X11] =\t\t"x11-backend.so",',
          '\t[WESTON_BACKEND_X11] =\t\t"x11-backend.so",\n\t[WESTON_BACKEND_FBDEV] =\t\t"fbdev-backend.so",')],
     'frontend/config-helpers.c': [
@@ -62,3 +77,5 @@ destination.mkdir()
 for name in ['fbdev.c', 'meson.build']:
     shutil.copyfile(source / name, destination / name)
 shutil.copyfile(source / 'backend-fbdev.h', root / 'include/libweston/backend-fbdev.h')
+
+shutil.copyfile(source / "scene-trace.inc", root / "libweston/scene-trace.inc")
