@@ -76,6 +76,12 @@ struct fbdev_output {
 	struct wl_event_source *timer;
 	weston_renderbuffer_t renderbuffer;
 };
+static void fbdev_shutdown(struct weston_backend *base)
+{
+	struct fbdev_backend *b=container_of(base,struct fbdev_backend,base);
+	/* Core frees all bindings before backend destroy; release our reference first. */
+	if (b->quit_binding) { weston_binding_destroy(b->quit_binding); b->quit_binding=NULL; }
+}
 static void fbdev_destroy(struct weston_backend *base);
 static struct fbdev_output *to_output(struct weston_output *base)
 {
@@ -293,7 +299,10 @@ static int framebuffer_init(struct fbdev_backend *b,const char *device)
 	}
 	if (!format) return -1;
 	b->format=pixel_format_get_info(format);
-	if (!b->format || !pixman_format_supported_destination(b->format->pixman_format)) return -1;
+	if (!b->format) { errno=ENOTSUP; return -1; }
+	if (!pixman_format_supported_destination(b->format->pixman_format)) {
+		errno=ENOTSUP; return -1;
+	}
 	uint64_t row=(uint64_t)b->var.xres*(b->var.bits_per_pixel/8);
 	uint64_t size=(uint64_t)b->fix.line_length*b->var.yres;
 	if (row>b->fix.line_length || b->fix.line_length>INT_MAX ||
@@ -304,7 +313,7 @@ static int framebuffer_init(struct fbdev_backend *b,const char *device)
 static void fbdev_destroy(struct weston_backend *base)
 {
 	struct fbdev_backend *b=container_of(base,struct fbdev_backend,base);
-	if (b->quit_binding) weston_binding_destroy(b->quit_binding);
+	fbdev_shutdown(base);
 	if (b->input) wl_event_source_remove(b->input);
 	if (b->escape_timer) wl_event_source_remove(b->escape_timer);
 	if (b->keyboard_ready) notify_keyboard_focus_out(&b->seat);
@@ -325,7 +334,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *compositor,struct we
 	struct weston_fbdev_backend_config *config=(void *)base;
 	if (compositor->renderer || config->renderer!=WESTON_RENDERER_PIXMAN) return -1;
 	struct fbdev_backend *b=calloc(1,sizeof(*b)); if (!b) return -1;
-	b->fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.create_output=output_create;
+	b->fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.shutdown=fbdev_shutdown; b->base.create_output=output_create;
 	b->base.supported_presentation_clocks=WESTON_PRESENTATION_CLOCKS_SOFTWARE;
 	wl_list_insert(&compositor->backend_list,&b->base.link);
 	if (framebuffer_init(b,config->device ? config->device : "/dev/fb0")<0 ||

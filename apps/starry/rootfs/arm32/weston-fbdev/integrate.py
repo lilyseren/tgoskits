@@ -7,6 +7,19 @@ import sys
 root = Path(sys.argv[1])
 source = Path(__file__).resolve().parent
 changes = {
+    # The renderer reverse-looks-up its scanout format on first repaint.
+    # Keep both directions in the canonical table, including byte order.
+    'libweston/pixel-formats.c': [
+        ('\t\tDRM_FORMAT(RGB888),\n',
+         '\t\tDRM_FORMAT(RGB888),\n'
+         '#if __BYTE_ORDER == __LITTLE_ENDIAN\n'
+         '\t\tPIXMAN_FMT(r8g8b8),\n#else\n'
+         '\t\tPIXMAN_FMT(b8g8r8),\n#endif\n'),
+        ('\t\tDRM_FORMAT(BGR888),\n',
+         '\t\tDRM_FORMAT(BGR888),\n'
+         '#if __BYTE_ORDER == __LITTLE_ENDIAN\n'
+         '\t\tPIXMAN_FMT(b8g8r8),\n#else\n'
+         '\t\tPIXMAN_FMT(r8g8b8),\n#endif\n')],
     'include/libweston/libweston.h': [
         ('\tWESTON_BACKEND_X11,\n', '\tWESTON_BACKEND_X11,\n\tWESTON_BACKEND_FBDEV,\n')],
     'libweston/compositor.c': [

@@ -36,4 +36,10 @@ child=$!
 exec 3<&-
 if wait "$child"; then result=0; else result=$?; fi
 child=
+# Restore visible text output before reporting a failed compositor startup.
+cleanup
+if [ "$result" -ne 0 ]; then
+    printf 'Weston exited with status %s; recent log:\n' "$result" >&2
+    tail -n 25 /tmp/weston.log >&2 || :
+fi
 exit "$result"
