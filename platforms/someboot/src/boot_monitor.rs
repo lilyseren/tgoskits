@@ -101,10 +101,23 @@ mod backend {
         });
     }
     pub fn heartbeat() {
+        let mut report = None;
         update(|base, _| {
-            write(base, 6, read(base, 6).wrapping_add(1));
+            let beat = read(base, 6).wrapping_add(1);
+            write(base, 6, beat);
             write(base, 17, 1);
+            if beat == 8 || beat == 16 {
+                // ARM9 owns these independent diagnostic words. Values are
+                // approximate observations, not a cross-CPU atomic snapshot.
+                report = Some((read(base, 22), read(base, 23), read(base, 24)));
+            }
         });
+        // Never format or draw while the observer's IRQ exclusion is held.
+        if let Some((polls, ticks, keys)) = report {
+            crate::console::_print(core::format_args!(
+                "ARM9 observer: polls={polls} ticks={ticks:#010x} keys={keys:#05x}\n"
+            ));
+        }
     }
     pub fn clock_event(thread: u64) {
         update(|base, status| {

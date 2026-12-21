@@ -22,12 +22,15 @@ p.add_argument('--serial-socket', type=Path, help='Interactive UART socket, also
 p.add_argument('--manual-fbcon', action='store_true', help='Keep early screen output until explicit fbcon binding')
 p.add_argument('--initrd', type=Path)
 p.add_argument('--ram-framebuffer', action='store_true', help='Model retained Luma scanout in reserved RealView RAM, with no UART console')
+p.add_argument('--keep-uart', action='store_true', help='Retain real PL011 console alongside synthetic RAM scanout')
 p.add_argument('--framebuffer-io', action='store_true', help='Exclude synthetic scanout from FDT RAM to exercise the retained framebuffer I/O mapping path')
 p.add_argument('--hal-console-only', action='store_true', help='Keep early PL011 output in the HAL without a runtime UART or RX IRQ')
 p.add_argument('--restart', action='store_true')
 p.add_argument('--gdb-port', type=int)
 p.add_argument('--paused', action='store_true')
 a = p.parse_args()
+if a.keep_uart and not a.ram_framebuffer:
+    p.error('--keep-uart requires --ram-framebuffer')
 if a.framebuffer_io and not a.ram_framebuffer:
     p.error('--framebuffer-io requires --ram-framebuffer')
 work = a.workdir.resolve()
@@ -96,8 +99,11 @@ if a.ram_framebuffer:
         fdt_set('/memory@0', 'reg', ['0', '5000000', '5100000', '2f00000'])
         fdt_set('/reserved-memory/console@4f00000', 'reg', ['4f00000', '100000'])
     fdt_set('/chosen', 'bootargs', ['init=/init'], 's')
+    # Retain the framebuffer through the original early platform console.
+    # With no stdout-path, runtime console selection can then configure ttyS0.
     subprocess.run(['fdtput', '-d', tree, '/chosen', 'stdout-path'], check=True)
-    fdt_set('/uart@10009000', 'status', ['disabled'], 's')
+    if not a.keep_uart:
+        fdt_set('/uart@10009000', 'status', ['disabled'], 's')
     (work / 'mailbox.bin').write_bytes(struct.pack('<8I', 0x33445352, 0x5000000, 0x5000000, 0x5050000, 0x5000000, 0x5000000, 0x5050000, 0))
 if a.manual_fbcon:
     subprocess.run(['fdtput', '-t', 's', str(work/'board.dtb'), '/chosen', 'bootargs',

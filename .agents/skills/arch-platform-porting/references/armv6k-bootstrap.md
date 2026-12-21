@@ -479,3 +479,31 @@ Manual START+SELECT and heartbeat/early-boot timeouts display the snapshot on
 the lower screen. Capture is not a hardware halt, persisted dump, or instantaneous
 ARM11 register/PC capture. See docs/design/old3ds-arm9-monitor.md for the memory
 ownership protocol, stage IDs, checks and remaining real-device validation.
+
+
+### ARM32 desktop ABI and observer follow-up (v34)
+
+Do not infer hardware capture from the v33 ARM9 handshake: real-device reports
+show neither manual nor automatic capture. ARM9 timer reads and pacing loops
+are now bounded so a stopped timer cannot permanently suppress key polling.
+Heartbeat calls print two approximate ARM9-owned poll/tick/key observations
+outside the IRQ-excluded writer. A stationary timer still cannot provide a
+real-time automatic timeout; real ARM9 execution and framebuffer access remain
+hardware acceptance items. No timer source or CPU frequency is guessed.
+RealView `--ram-framebuffer --framebuffer-io --keep-uart` retains the real PL011
+console while modeling scanout in reserved/excluded RAM. This tests the original
+fbdev interface and userspace, not 3DS PAD, ARM9, TMIO, or SD latency.
+For glibc/Weston, check ARM EABI setresuid32 #208, setresgid32 #210 and epoll_wait
+#252 against fixed Linux sources. Route to the original credential/epoll owner;
+do not implement success stubs or substitute a userspace compositor.
+
+For ARM timerfd, distinguish legacy #353/#354 (four i32 fields, 16 bytes) from
+time64 #411/#410 (four i64 fields, 32 bytes). Decode at the ABI boundary and
+reuse the shared Timerfd owner. A glibc Bash job-control crash at background
+status insertion can come from an initial RLIMIT_NPROC of zero: confirm with
+raw prlimit64 and _SC_CHILD_MAX rather than treating every SIGSEGV as MMU/cache
+corruption. Starry's explicit initial unlimited policy differs from Linux's
+max_threads-derived quota; finite NPROC enforcement remains incomplete.
+The v34 final RealView batch observed a real Weston terminal, entered text and
+returned through Ctrl+Alt+Q without a parent Bash crash. UART selection still
+does not validate the physical fbcon release/restore path or Old 3DS hangs.

@@ -37,8 +37,11 @@ static void timer_write(unsigned word, uint16_t value) {
 }
 static uint32_t now(void) {
     uint16_t hi, lo, again;
-    do { hi = timer_read(2); lo = timer_read(0); again = timer_read(2); }
-    while (hi != again);
+    /* A failed hardware timer must not trap manual capture in a retry loop. */
+    for (unsigned attempt=0;attempt<4;++attempt) {
+        hi=timer_read(2);lo=timer_read(0);again=timer_read(2);
+        if (hi==again) break;
+    }
     return ((uint32_t)hi << 16) | lo;
 }
 static uint32_t keys(void) {
@@ -115,7 +118,7 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         volatile uint32_t *out=(volatile uint32_t *)bottom[b];
         for (unsigned i=0;i<320u*240u*3u/4u;++i) out[i]=0;
     }
-    text(0,0,"ARM9 V33 FROZEN LOG");
+    text(0,0,"ARM9 V34 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -123,7 +126,7 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         field(6,"SWITCH",frozen[8]);
         pair(7,"PREV",frozen[10],frozen[9]); pair(8,"NEXT",frozen[12],frozen[11]);
         pair(9,"IRQ",frozen[14],frozen[13]); field(10,"CPSR OLD",frozen[15]);
-        field(11,"LAST SEQ",frozen[4]);
+        field(11,"A9 TIMER",frozen[23]);
         text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
         text(13,0,"LEFT/RIGHT EVENT PAGES"); text(14,0,"PHOTO BEFORE POWER OFF");
     } else {
@@ -168,9 +171,10 @@ void boot_monitor_arm9_run(void) {
     if (SHARED[0]!=0x31474d42u) for (;;) __asm__ volatile("nop");
     struct watch watch={0,0,now(),0,0};
     unsigned reason=0,page=0;int irq_live=0;
-    uint32_t previous_keys=0, redraw=0;
+    uint32_t previous_keys=0, redraw=0, polls=0;
     for (;;) {
         uint32_t stamp=now(),buttons=keys();
+        SHARED[22]=++polls;SHARED[23]=stamp;SHARED[24]=buttons;
         if (!reason) {
             reason=(unsigned)monitor_watch(&watch,stamp,SHARED[6],SHARED[4],SHARED[7],buttons);
             if (reason) { irq_live=SHARED[7]!=watch.irq_at_change;capture();draw(0,reason,irq_live);redraw=stamp; }
@@ -183,7 +187,9 @@ void boot_monitor_arm9_run(void) {
             }
         }
         previous_keys=buttons;
-        while ((uint32_t)(now()-stamp)<TICKS_PER_SECOND/100u) {
+        /* Keep polling keys even if the timer clock is gated or stops. */
+        for (unsigned budget=0;budget<4096 &&
+             (uint32_t)(now()-stamp)<TICKS_PER_SECOND/100u;++budget) {
             for (unsigned pause=0;pause<1000;++pause) __asm__ volatile("nop");
         }
     }
