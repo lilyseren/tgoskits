@@ -5,6 +5,8 @@ use core::time::Duration;
 
 use linux_raw_sys::general::{__kernel_itimerspec, __kernel_timespec, O_CLOEXEC, O_NONBLOCK};
 
+#[cfg(target_arch = "arm")]
+use crate::mm::VmMutPtr;
 use crate::{
     StarryError, StarryResult,
     file::{
@@ -62,13 +64,6 @@ pub fn sys_timerfd_settime(
     new_value: *const __kernel_itimerspec,
     old_value: *mut __kernel_itimerspec,
 ) -> StarryResult<isize> {
-    let flags = flags as u32;
-    if flags & !(TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET) != 0 {
-        return Err(StarryError::InvalidInput);
-    }
-
-    let tfd = Timerfd::from_fd(fd)?;
-
     // SAFETY: `vm_read_uninit` on `Ok(..)` has copied a full
     // `__kernel_itimerspec` from validated user memory into the
     // `MaybeUninit`. `__kernel_itimerspec` is `timespec { i64, i64 }`
@@ -76,17 +71,7 @@ pub fn sys_timerfd_settime(
     // is sound regardless of what the user wrote. Range-check happens
     // afterward in `timespec_to_duration`.
     let new = unsafe { new_value.vm_read_uninit(current)?.assume_init() };
-    let new_ival = timespec_to_duration(&new.it_interval)?;
-    let new_val = timespec_to_duration(&new.it_value)?;
-
-    let mode = if flags & TFD_TIMER_ABSTIME == 0 {
-        TimerfdSetMode::Relative
-    } else if flags & TFD_TIMER_CANCEL_ON_SET != 0 {
-        TimerfdSetMode::AbsoluteCancelOnSet
-    } else {
-        TimerfdSetMode::Absolute
-    };
-    let (old_ival, old_rem) = tfd.settime(mode, new_val, new_ival)?;
+    let (old_ival, old_rem) = set_timer(fd, flags, &new)?;
 
     if let Some(old_ptr) = old_value.nullable() {
         let old = __kernel_itimerspec {
@@ -95,6 +80,93 @@ pub fn sys_timerfd_settime(
         };
         write_kernel_itimerspec(current, old_ptr, old)?;
     }
+    Ok(0)
+}
+
+fn set_timer(fd: i32, flags: i32, new: &__kernel_itimerspec) -> StarryResult<(Duration, Duration)> {
+    let flags = flags as u32;
+    if flags & !(TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET) != 0 {
+        return Err(StarryError::InvalidInput);
+    }
+    let new_ival = timespec_to_duration(&new.it_interval)?;
+    let new_val = timespec_to_duration(&new.it_value)?;
+    let tfd = Timerfd::from_fd(fd)?;
+    let mode = if flags & TFD_TIMER_ABSTIME == 0 {
+        TimerfdSetMode::Relative
+    } else if flags & TFD_TIMER_CANCEL_ON_SET != 0 {
+        TimerfdSetMode::AbsoluteCancelOnSet
+    } else {
+        TimerfdSetMode::Absolute
+    };
+    tfd.settime(mode, new_val, new_ival)
+}
+
+/// Linux ARM's legacy timerfd ABI has four signed 32-bit fields and no padding.
+#[cfg(target_arch = "arm")]
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::AnyBitPattern, bytemuck::NoUninit)]
+pub struct ArmItimerspec32 {
+    interval_sec: i32,
+    interval_nsec: i32,
+    value_sec: i32,
+    value_nsec: i32,
+}
+
+#[cfg(target_arch = "arm")]
+impl ArmItimerspec32 {
+    fn from_durations(interval: Duration, remaining: Duration) -> Self {
+        // Linux put_old_itimerspec32 truncates seconds to old_time32_t.
+        Self {
+            interval_sec: interval.as_secs() as i32,
+            interval_nsec: interval.subsec_nanos() as i32,
+            value_sec: remaining.as_secs() as i32,
+            value_nsec: remaining.subsec_nanos() as i32,
+        }
+    }
+}
+
+/// Decode the legacy ARM record before entering the shared timerfd state owner.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_timerfd_settime32(
+    current: &crate::task::UserTaskRef,
+    fd: i32,
+    flags: i32,
+    new_value: *const ArmItimerspec32,
+    old_value: *mut ArmItimerspec32,
+) -> StarryResult<isize> {
+    let new = new_value.vm_read(current)?;
+    let new = __kernel_itimerspec {
+        it_interval: __kernel_timespec {
+            tv_sec: i64::from(new.interval_sec),
+            tv_nsec: i64::from(new.interval_nsec),
+        },
+        it_value: __kernel_timespec {
+            tv_sec: i64::from(new.value_sec),
+            tv_nsec: i64::from(new.value_nsec),
+        },
+    };
+    let (interval, remaining) = set_timer(fd, flags, &new)?;
+    if let Some(old) = old_value.nullable() {
+        old.vm_write(
+            current,
+            ArmItimerspec32::from_durations(interval, remaining),
+        )?;
+    }
+    Ok(0)
+}
+
+/// Copy exactly the legacy ARM record; never overwrite the following user bytes.
+#[cfg(target_arch = "arm")]
+pub fn sys_arm_timerfd_gettime32(
+    current: &crate::task::UserTaskRef,
+    fd: i32,
+    output: *mut ArmItimerspec32,
+) -> StarryResult<isize> {
+    let (interval, remaining) = Timerfd::from_fd(fd)?.gettime();
+    output.vm_write(
+        current,
+        ArmItimerspec32::from_durations(interval, remaining),
+    )?;
     Ok(0)
 }
 

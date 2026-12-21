@@ -265,8 +265,8 @@ pub fn sys_epoll_pwait(
     )
 }
 
-/// Implements legacy `epoll_wait` as an x86_64 wrapper around `epoll_pwait`.
-#[cfg(target_arch = "x86_64")]
+/// Implements legacy `epoll_wait` through the shared `epoll_pwait` owner.
+#[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
 pub fn sys_epoll_wait(
     current: &crate::task::UserTaskRef,
     epfd: i32,

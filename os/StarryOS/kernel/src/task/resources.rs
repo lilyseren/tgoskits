@@ -3,8 +3,8 @@
 use core::ops::{Index, IndexMut};
 
 use linux_raw_sys::general::{
-    RLIM_NLIMITS, RLIMIT_DATA, RLIMIT_MEMLOCK, RLIMIT_MSGQUEUE, RLIMIT_NOFILE, RLIMIT_RTTIME,
-    RLIMIT_STACK,
+    RLIM_NLIMITS, RLIMIT_DATA, RLIMIT_MEMLOCK, RLIMIT_MSGQUEUE, RLIMIT_NOFILE, RLIMIT_NPROC,
+    RLIMIT_RTTIME, RLIMIT_STACK,
 };
 
 /// The maximum number of open files
@@ -59,6 +59,11 @@ impl Default for Rlimits {
         // advertised limit matches the mapped stack VMA.
         result[RLIMIT_STACK] = (crate::config::USER_STACK_SIZE as u64).into();
         result[RLIMIT_NOFILE] = (AX_FILE_LIMIT as u64).into();
+        // Starry has no global max_threads-derived initial process quota.
+        // Start without a configured per-user quota instead of advertising
+        // zero children. glibc exposes this value through _SC_CHILD_MAX;
+        // a zero default breaks Bash's background-status arena allocation.
+        result[RLIMIT_NPROC] = Rlimit::new(u64::MAX, u64::MAX);
         // Linux default: RLIMIT_DATA is unlimited
         result[RLIMIT_DATA] = Rlimit::new(u64::MAX, u64::MAX);
         result[RLIMIT_MEMLOCK] = Rlimit::new(MLOCK_LIMIT, MLOCK_LIMIT);

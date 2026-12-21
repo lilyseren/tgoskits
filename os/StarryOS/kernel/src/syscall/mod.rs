@@ -803,7 +803,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
             uctx.arg3().into(),
         ),
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
         Sysno::epoll_wait => sys_epoll_wait(
             current,
             uctx.arg0() as _,
@@ -899,6 +899,31 @@ pub fn handle_syscall(
         ),
         Sysno::inotify_rm_watch => sys_inotify_rm_watch(uctx.arg0() as _, uctx.arg1() as _),
         Sysno::timerfd_create => sys_timerfd_create(uctx.arg0() as _, uctx.arg1() as _),
+        #[cfg(target_arch = "arm")]
+        Sysno::timerfd_settime => sys_arm_timerfd_settime32(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::timerfd_gettime => {
+            sys_arm_timerfd_gettime32(current, uctx.arg0() as _, uctx.arg1() as _)
+        }
+        #[cfg(target_arch = "arm")]
+        Sysno::timerfd_settime64 => sys_timerfd_settime(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+            uctx.arg3() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::timerfd_gettime64 => {
+            sys_timerfd_gettime(current, uctx.arg0() as _, uctx.arg1() as _)
+        }
+        #[cfg(not(target_arch = "arm"))]
         Sysno::timerfd_settime => sys_timerfd_settime(
             current,
             uctx.arg0() as _,
@@ -906,6 +931,7 @@ pub fn handle_syscall(
             uctx.arg2() as _,
             uctx.arg3() as _,
         ),
+        #[cfg(not(target_arch = "arm"))]
         Sysno::timerfd_gettime => sys_timerfd_gettime(current, uctx.arg0() as _, uctx.arg1() as _),
 
         // pidfd
@@ -1220,6 +1246,21 @@ pub fn handle_syscall(
         Sysno::personality => sys_personality(current, uctx.arg0() as u32),
         Sysno::setreuid => sys_setreuid(current, uctx.arg0() as _, uctx.arg1() as _),
         Sysno::setregid => sys_setregid(current, uctx.arg0() as _, uctx.arg1() as _),
+        // ARM EABI glibc uses full-width IDs, not the legacy 16-bit entries.
+        #[cfg(target_arch = "arm")]
+        Sysno::setresuid32 => sys_setresuid(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+        ),
+        #[cfg(target_arch = "arm")]
+        Sysno::setresgid32 => sys_setresgid(
+            current,
+            uctx.arg0() as _,
+            uctx.arg1() as _,
+            uctx.arg2() as _,
+        ),
         Sysno::setresuid => sys_setresuid(
             current,
             uctx.arg0() as _,
