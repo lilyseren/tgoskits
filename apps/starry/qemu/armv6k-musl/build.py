@@ -21,7 +21,10 @@ p.add_argument('--terminfo', type=Path)
 p.add_argument('--shared-libc', type=Path)
 p.add_argument('--musl-license', type=Path)
 p.add_argument('--dynamic-busybox', type=Path)
-p.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
+source = p.add_mutually_exclusive_group()
+source.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
+source.add_argument('--sd-rootfs-partition', help='direct read-only ext4 source, e.g. /dev/mmcblk0p2')
+p.add_argument('--output-dir', type=Path, default=root / 'target/user/armv6k-musl')
 p.add_argument('--touch-calibration', type=Path, help='embed four validated ADC coordinates for this device')
 a = p.parse_args()
 if a.touch_calibration and not a.interactive:
@@ -40,6 +43,9 @@ if a.touch_calibration:
         p.error('invalid touch calibration: ' + str(error))
 if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..' in Path(a.sd_rootfs_image).parts:
     p.error('--sd-rootfs-image must name an image below /sdcard')
+if a.sd_rootfs_partition is not None:
+    if a.sd_rootfs != 'ro' or not re.fullmatch(r'/dev/mmcblk[0-9]+p[1-9][0-9]*', a.sd_rootfs_partition):
+        p.error('--sd-rootfs-partition requires --sd-rootfs ro and an MMC partition device')
 if a.sd_rootfs != 'off' and not a.interactive:
     p.error('--sd-rootfs requires interactive mode')
 if bool(a.busybox) != bool(a.bash):
@@ -56,7 +62,7 @@ if any([a.shared_libc, a.musl_license, a.dynamic_busybox]):
                 or int.from_bytes(header[36:40], 'little') & 0x400):
             raise ValueError('expected an ARM ELF32 little-endian soft-float image: ' + str(image))
 a.sysroot = a.sysroot.resolve()
-out = root / 'target/user/armv6k-musl'
+out = a.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 lib = a.sysroot / 'lib'
 libgcc = subprocess.check_output(['arm-none-eabi-gcc', '-print-libgcc-file-name'], text=True).strip()
@@ -132,10 +138,13 @@ if a.interactive:
                    'sd-rootfs.sh', 'unmount-sd.sh']:
         file('root/'+helper, (src/helper).read_bytes())
     if a.sd_rootfs != 'off':
+        rootfs_args = shlex.quote(a.sd_rootfs_image)
+        if a.sd_rootfs_partition:
+            rootfs_args = shlex.quote(a.sd_rootfs_partition) + ' starry-partition'
         file('etc/terminal-startup.sh',
              ('# The bootstrap root and PID 1 remain alive.\n'
               'if [ "$' + '{STARRY_SD_ROOTFS:-0}" != 1 ]; then\n'
-              '    if ! /root/sd-rootfs.sh ' + a.sd_rootfs + ' ' + shlex.quote(a.sd_rootfs_image) + '; then\n'
+              '    if ! /root/sd-rootfs.sh ' + a.sd_rootfs + ' ' + rootfs_args + '; then\n'
               '        echo "SD rootfs unavailable; continuing in bootstrap shell."\n'
               '    fi\n'
               'fi\n').encode(), 0o100644)

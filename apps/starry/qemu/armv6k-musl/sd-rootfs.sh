@@ -2,12 +2,35 @@
 set -eu
 mode=${1:-ro}
 source=${2:-/sdcard/starryos/rootfs.img}
+policy=${3:-manual}
 case "$mode" in ro|rw) ;; *) echo "Usage: sd-rootfs.sh [ro|rw] [image-or-partition]" >&2; exit 1 ;; esac
 # Use helpers from the bootstrap root, even when invoked through PATH.
-case "$source" in
-    /sdcard/*) /root/mount-sd.sh "" "$mode" ;;
+case "$policy" in
+    starry-partition)
+        if [ "$mode" != ro ] || [ ! -b "$source" ]; then
+            echo "Expected a read-only block device at $source; no image fallback." >&2
+            exit 1
+        fi
+        mkdir -p /sdcard
+        printf 'Direct ext4 rootfs: %s (read-only)\n' "$source"
+        ;;
+    manual)
+        case "$source" in
+            /sdcard/*) /root/mount-sd.sh "" "$mode" ;;
+        esac
+        ;;
+    *) echo "Unknown rootfs policy: $policy" >&2; exit 1 ;;
 esac
 /root/mount-rootfs.sh "$source" "$mode"
+if [ "$policy" = starry-partition ]; then
+    # Reject an unrelated partition before starting programs from it.
+    if ! grep -qx 'ID=starryos' /mnt/rootfs/etc/os-release ||
+       ! grep -qx 'BUILD_ID="arm11-glibc"' /mnt/rootfs/etc/os-release; then
+        echo "Unexpected rootfs on $source; refusing chroot." >&2
+        umount /mnt/rootfs
+        exit 1
+    fi
+fi
 if /root/rootfs-shell.sh; then
     echo "Returned to the bootstrap terminal."
 else
