@@ -14,8 +14,14 @@ snapshot() {
 snapshot before > "$report"
 printf 'Weston SD diagnostic: starting automatically, no typing needed.\n'
 rc=0
+if [ -x /etc/weston-launch.sh ]; then
+    export STARRY_WESTON_ROOT="$root"
+    set -- /etc/weston-launch.sh
+else
+    set -- chroot "$root" /root/weston.sh
+fi
 HOME=/root SHELL=/bin/bash LC_ALL=C TERM=vt100 STARRY_SD_ROOTFS=1 \
-    PATH=/bin:/usr/bin:/sbin:/usr/sbin chroot "$root" /root/weston.sh \
+    PATH=/bin:/usr/bin:/sbin:/usr/sbin "$@" \
     > /tmp/launcher.log 2>&1 || rc=$?
 printf 'weston.sh exit=%s\n' "$rc" >> "$report"
 snapshot after >> "$report"
@@ -31,7 +37,7 @@ trap 'exit 1' HUP INT TERM
 mkdir -p "$dest/starryos"
 n=0
 while [ "$n" -lt 100 ]; do
-    dir="$dest/starryos/w38-$n"
+    dir="$dest/starryos/w40-$n"
     if [ ! -e "$dir" ]; then break; fi
     n=$((n+1))
 done
@@ -49,4 +55,4 @@ done
 sync
 umount "$dest"
 trap - EXIT HUP INT TERM
-printf 'SD LOG SAVED: /starryos/w38-%s (unmounted)\n' "$n"
+printf 'SD LOG SAVED: /starryos/w40-%s (unmounted)\n' "$n"

@@ -36,9 +36,18 @@ trap 'exit 129' HUP
 # Keep the preceding attempt before Weston truncates its normal log.
 if [ -f /tmp/weston.log ]; then cp /tmp/weston.log /tmp/weston-previous.log; fi
 if [ -f /tmp/weston-clients.log ]; then cp /tmp/weston-clients.log /tmp/weston-clients-previous.log; fi
+if [ -n "${STARRY_WESTON_ROOT:-}" ]; then
+    cp /etc/fbdev-backend.so /tmp/fbdev-backend.so
+    cp /etc/weston.ini /tmp/weston.ini
+    export WESTON_MODULE_MAP=fbdev-backend.so=/tmp/fbdev-backend.so
+    set -- chroot "$STARRY_WESTON_ROOT" /usr/bin/weston --backend=fbdev --renderer=pixman --config=/tmp/weston.ini --log=/tmp/weston.log "$@"
+    unset STARRY_WESTON_ROOT
+    cat /proc/uptime || :
+else
+    set -- weston --backend=fbdev --renderer=pixman --config=/etc/xdg/weston/weston.ini --log=/tmp/weston.log "$@"
+fi
 exec 3<&0
-weston --backend=fbdev --renderer=pixman --config=/etc/xdg/weston/weston.ini \
-    --log=/tmp/weston.log "$@" <&3 3<&- > /tmp/weston-clients.log 2>&1 &
+"$@" <&3 3<&- > /tmp/weston-clients.log 2>&1 &
 child=$!
 exec 3<&-
 if wait "$child"; then result=0; else result=$?; fi

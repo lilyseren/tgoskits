@@ -3,6 +3,8 @@
  */
 #define _GNU_SOURCE
 #include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <fcntl.h>
@@ -258,7 +260,51 @@ static void button(unsigned code) {
         case 314:page=page<2?2:page==4?0:page+1;redraw=1;break;
     }
 }
+/* Keep pointer traffic off the PTY. Only the frontend reads evdev.
+ * Datagram v1: version, signed relative dx/dy, held left/right mask. */
+static int pad_x, pad_y, pointer_fd = -1;
+static unsigned char buttons, delivered;
+static uint64_t next_motion;
+
+static int velocity(int value) {
+    if (value < -2048 || value > 2048) return 0;
+    int n = abs(value) - 240;
+    if (n <= 0) return 0;
+    int step = 1 + n * n / 170000;
+    if (step > 7) step = 7;
+    return value < 0 ? -step : step;
+}
+
+static void pointer_tick(void) {
+    int dx = velocity(pad_x), dy = velocity(pad_y);
+    if (!dx && !dy && buttons == delivered) return;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return;
+    uint64_t now = (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (now < next_motion) {
+        if (buttons == delivered) return;
+        dx = dy = 0;
+    } else next_motion = now + 16;
+    if (pointer_fd < 0)
+        pointer_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (pointer_fd < 0) return;
+    const struct sockaddr_un addr = {
+        .sun_family = AF_UNIX, .sun_path = "/tmp/weston-runtime/pointer"
+    };
+    unsigned char packet[4] = {1, (unsigned char)dx, (unsigned char)dy, buttons};
+    if (sendto(pointer_fd, packet, sizeof(packet), MSG_DONTWAIT | MSG_NOSIGNAL,
+               (const struct sockaddr *)&addr, sizeof(addr)) == sizeof(packet))
+        delivered = buttons;
+}
+
 static void input_event(const struct event *e) {
+    if (e->type == 3 && e->code == 3) pad_x = e->value;
+    if (e->type == 3 && e->code == 4) pad_y = e->value;
+    if (e->type == 1 && (e->code == 307 || e->code == 308)) {
+        unsigned mask = e->code == 308 ? 1 : 2; /* Y left, X right */
+        if (e->value) buttons |= mask;
+        else buttons &= ~mask;
+    }
     if(e->type==3 && e->code==0)raw_x=e->value;
     if(e->type==3 && e->code==1)raw_y=e->value;
     if(e->type==1 && e->code==330)touch_down=e->value!=0;
@@ -266,6 +312,7 @@ static void input_event(const struct event *e) {
         held_ctrl=e->value!=0;redraw=1;
     } else if(e->type==1 && e->value==1)button(e->code);
     if(e->type==0 && e->code==0) {
+        pointer_tick();
         if(page==5) {
             if(touch_down && !previous_down) {
                 if(!cal_step) {
@@ -429,6 +476,7 @@ int main(int argc,char **argv) {
                 for(size_t j=0;j<(size_t)bytes/sizeof(events[0]);j++)input_event(&events[j]);
             }
         }
+        pointer_tick();
         if(fds[1].revents&POLLIN) {
             char input[128];ssize_t bytes=read(0,input,sizeof(input));
             if(bytes>0 && (size_t)bytes<=sizeof(tx)-tx_count){memcpy(tx+tx_count,input,bytes);tx_count+=bytes;}

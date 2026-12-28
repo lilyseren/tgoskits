@@ -38,6 +38,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/mman.h>
 #include <termios.h>
 #include <time.h>
@@ -59,7 +61,11 @@ struct fbdev_backend {
 	struct wl_event_source *input, *escape_timer;
 	struct weston_binding *quit_binding;
 	struct termios saved_termios;
-	int tty_fd, fd;
+	int tty_fd, fd, pointer_fd;
+    struct wl_event_source *pointer_source;
+    unsigned pointer_buttons;
+    bool pointer_bound, motion_seen;
+    unsigned button_transitions;
 	bool seat_ready, keyboard_ready, tty_ready, head_ready;
 	void *pixels;
 	size_t size;
@@ -202,6 +208,64 @@ static void quit_desktop(struct weston_keyboard *keyboard, const struct timespec
 	(void)keyboard; (void)time; (void)key;
 	wl_display_terminate(b->compositor->wl_display);
 }
+static const struct sockaddr_un pointer_address = {
+    .sun_family = AF_UNIX, .sun_path = "/tmp/weston-runtime/pointer"
+};
+
+static int pointer_event(int fd, uint32_t mask, void *data)
+{
+    struct fbdev_backend *b = data;
+    (void)mask;
+    for (unsigned i = 0; i < 16; ++i) {
+        uint8_t packet[5];
+        ssize_t n = read(fd, packet, sizeof packet);
+        if (n < 0) break;
+        if (n != 4 || packet[0] != 1 || packet[3] > 3) continue;
+        struct timespec ts;
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) continue;
+        if (packet[1] || packet[2]) {
+            struct weston_coord d = weston_coord((int8_t)packet[1], (int8_t)packet[2]);
+            struct weston_pointer_motion_event ev;
+            weston_pointer_motion_event_init(&ev, &ts, &b->seat,
+                WESTON_POINTER_MOTION_REL | WESTON_POINTER_MOTION_REL_UNACCEL,
+                NULL, &d, &d);
+            notify_motion(&ev);
+            if (!b->motion_seen) weston_log("fbdev: first pointer motion\n");
+            b->motion_seen = true;
+        }
+        for (unsigned bit = 1; bit <= 2; bit <<= 1) {
+            if (!((b->pointer_buttons ^ packet[3]) & bit)) continue;
+            struct weston_pointer_button_event ev;
+            weston_pointer_button_event_init(&ev, &ts, &b->seat,
+                bit == 1 ? BTN_LEFT : BTN_RIGHT, (packet[3] & bit) ?
+                WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+            notify_button(&ev);
+            if (b->button_transitions < 4) {
+                weston_log("fbdev: button %u state %u\n", bit, !!(packet[3] & bit));
+                b->button_transitions++;
+            }
+        }
+        b->pointer_buttons = packet[3];
+        notify_pointer_frame(&b->seat);
+    }
+    return 0;
+}
+
+static int pointer_init(struct fbdev_backend *b, struct wl_event_loop *loop)
+{
+    b->pointer_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (b->pointer_fd < 0) return -1;
+    if (bind(b->pointer_fd, (const struct sockaddr *)&pointer_address,
+             sizeof pointer_address) < 0) return -1;
+    b->pointer_bound = true;
+    if (weston_seat_init_pointer(&b->seat) < 0) return -1;
+    b->pointer_source = wl_event_loop_add_fd(loop, b->pointer_fd,
+        WL_EVENT_READABLE, pointer_event, b);
+    if (!b->pointer_source) return -1;
+    weston_log("fbdev: relative pointer ready\n");
+    return 0;
+}
+
 static int input_init(struct fbdev_backend *b)
 {
 	struct wl_event_loop *loop=wl_display_get_event_loop(b->compositor->wl_display);
@@ -214,6 +278,10 @@ static int input_init(struct fbdev_backend *b)
 	weston_seat_init(&b->seat,b->compositor,"tty-input"); b->seat_ready=true;
 	if (weston_seat_init_keyboard(&b->seat,NULL)<0) return -1;
 	b->keyboard_ready=true;
+    if (pointer_init(b, loop) < 0) {
+        weston_log("fbdev: pointer initialization failed: %s\n", strerror(errno));
+        return -1;
+    }
 	struct wl_array keys; wl_array_init(&keys);
 	notify_keyboard_focus_in(&b->seat,&keys,STATE_UPDATE_AUTOMATIC); wl_array_release(&keys);
 	b->escape_timer=wl_event_loop_add_timer(loop,escape_timeout,b);
@@ -235,6 +303,8 @@ static int repaint(struct weston_output *base)
 	struct fbdev_output *out=to_output(base); pixman_region32_t damage;
 	pixman_region32_init(&damage); weston_output_flush_damage_for_primary_plane(base,&damage);
 	base->compositor->renderer->repaint_output(base,&damage,out->renderbuffer);
+    static bool first = true;
+    if (first) { weston_log("fbdev: first repaint complete\n"); first = false; }
 	pixman_region32_fini(&damage); weston_output_arm_frame_timer(base,out->timer); return 0;
 }
 static int output_disable(struct weston_output *base)
@@ -314,7 +384,10 @@ static void fbdev_destroy(struct weston_backend *base)
 {
 	struct fbdev_backend *b=container_of(base,struct fbdev_backend,base);
 	fbdev_shutdown(base);
-	if (b->input) wl_event_source_remove(b->input);
+	if (b->pointer_source) wl_event_source_remove(b->pointer_source);
+    if (b->pointer_fd >= 0) close(b->pointer_fd);
+    if (b->pointer_bound) unlink(pointer_address.sun_path);
+    if (b->input) wl_event_source_remove(b->input);
 	if (b->escape_timer) wl_event_source_remove(b->escape_timer);
 	if (b->keyboard_ready) notify_keyboard_focus_out(&b->seat);
 	if (b->seat_ready) weston_seat_release(&b->seat);
@@ -334,7 +407,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *compositor,struct we
 	struct weston_fbdev_backend_config *config=(void *)base;
 	if (compositor->renderer || config->renderer!=WESTON_RENDERER_PIXMAN) return -1;
 	struct fbdev_backend *b=calloc(1,sizeof(*b)); if (!b) return -1;
-	b->fd=-1; b->tty_fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.shutdown=fbdev_shutdown; b->base.create_output=output_create;
+	b->fd=-1; b->tty_fd=-1; b->pointer_fd=-1; b->compositor=compositor; b->base.destroy=fbdev_destroy; b->base.shutdown=fbdev_shutdown; b->base.create_output=output_create;
 	b->base.supported_presentation_clocks=WESTON_PRESENTATION_CLOCKS_SOFTWARE;
 	wl_list_insert(&compositor->backend_list,&b->base.link);
 	if (framebuffer_init(b,config->device ? config->device : "/dev/fb0")<0 ||

@@ -24,6 +24,7 @@ p.add_argument('--dynamic-busybox', type=Path)
 source = p.add_mutually_exclusive_group()
 source.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
 source.add_argument('--sd-rootfs-partition', help='direct read-only ext4 source, e.g. /dev/mmcblk0p2')
+p.add_argument('--weston-fbdev', type=Path, help='bundle ARM fbdev module for automatic SD launch')
 p.add_argument('--weston-sd-log', action='store_true',
                help='launch Weston once from p2 and export RAM logs to FAT p1 after exit')
 p.add_argument('--output-dir', type=Path, default=root / 'target/user/armv6k-musl')
@@ -45,6 +46,10 @@ if a.touch_calibration:
         p.error('invalid touch calibration: ' + str(error))
 if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..' in Path(a.sd_rootfs_image).parts:
     p.error('--sd-rootfs-image must name an image below /sdcard')
+if a.weston_fbdev:
+    module = a.weston_fbdev.read_bytes()
+    if not a.weston_sd_log or module[:6] != b'\x7fELF\x01\x01' or module[16:20] != b'\x03\x00\x28\x00':
+        p.error('--weston-fbdev requires --weston-sd-log and a little-endian ARM ELF shared object')
 if a.weston_sd_log and a.sd_rootfs_partition != '/dev/mmcblk0p2':
     p.error('--weston-sd-log requires --sd-rootfs-partition /dev/mmcblk0p2')
 if a.sd_rootfs_partition is not None:
@@ -141,6 +146,11 @@ if a.interactive:
     for helper in ['mount-sd.sh', 'mount-rootfs.sh', 'rootfs-shell.sh', 'unmount-rootfs.sh',
                    'sd-rootfs.sh', 'unmount-sd.sh']:
         file('root/'+helper, (src/helper).read_bytes())
+    if a.weston_fbdev:
+        overlay = root/'apps/starry/rootfs/arm32/board/overlay'
+        file('etc/fbdev-backend.so', module)
+        file('etc/weston.ini', (overlay/'etc/xdg/weston/weston.ini').read_bytes(), 0o100644)
+        file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
     if a.weston_sd_log:
         file('etc/weston-sd-log.sh', (src/'weston-sd-log.sh').read_bytes())
     if a.sd_rootfs != 'off':
