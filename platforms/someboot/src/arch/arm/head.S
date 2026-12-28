@@ -89,7 +89,11 @@ _head:
     mrc p15, 0, r1, c1, c0, 0
     bic r1, r1, #0x30000000
     bic r1, r1, #0x2000
-    orr r1, r1, #0x800000
+    /* ARMv6K Normal memory must support byte-accurate unaligned word
+     * and halfword accesses before Rust and user space run. Firmware
+     * may leave legacy aligned-down stores and rotated loads enabled. */
+    bic r1, r1, #2          /* SCTLR.A = 0 */
+    orr r1, r1, #0xc00000   /* SCTLR.XP = 1, SCTLR.U = 1 */
     orr r1, r1, #1
     mcr p15, 0, r1, c1, c0, 0
     mcr p15, 0, r0, c7, c5, 4

@@ -507,3 +507,16 @@ max_threads-derived quota; finite NPROC enforcement remains incomplete.
 The v34 final RealView batch observed a real Weston terminal, entered text and
 returned through Ctrl+Alt+Q without a parent Bash crash. UART selection still
 does not validate the physical fbcon release/restore path or Old 3DS hangs.
+
+## ARMv6K 非对齐访问
+
+在 someboot 首次启用 MMU 时显式选择 SCTLR.U=1、A=0、XP=1。内核的
++strict-align 不能约束外部 ARM EABI 用户程序。普通内存中的非对齐 LDR、
+STR 和 STRH 需要逐字节寻址语义。设备内存、多寄存器、双字和独占访问仍应
+按架构对齐。参见 ARM DDI 0100I 表 A2-10。
+
+用原 xtask 构建 RealView ELF，QEMU 使用 arm11mpcore。GDB 在交接前和
+__arm_primary_entry 读取 SCTLR。默认复位值为 0 的用例必须满足入口
+(SCTLR & 0xc00003) == 0xc00001。不要仅凭 QEMU 的用户态读取成功推断
+硬件模式正确。另在普通用户栈验证偏移 1 的半字写不改相邻字节、偏移 2 的
+跨字读写结果，以及终端控制字段在切换 raw 模式并恢复后完全一致。
