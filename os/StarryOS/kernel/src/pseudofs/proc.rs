@@ -2173,6 +2173,18 @@ fn builder(fs: Arc<SimpleFs>, view: PidView) -> DirMaker {
         "cpuinfo",
         SimpleFile::new_regular(fs.clone(), || Ok(render_cpuinfo())),
     );
+    if ax_runtime::hal::boot::monitor::available() {
+        root.add(
+            "boot_observer",
+            SimpleFile::new_regular(fs.clone(), || {
+                let Some([polls, ticks, keys, stage, beat, irq, switches, frozen, draws]) =
+                    ax_runtime::hal::boot::monitor::observer_status() else {
+                    return Ok(String::new());
+                };
+                Ok(format!("polls={polls} ticks={ticks:#x} keys={keys:#x} stage={stage} beat={beat} irq={irq} switches={switches} frozen={frozen} draws={draws}\n"))
+            }),
+        );
+    }
     root.add(
         "uptime",
         SimpleFile::new_regular(fs.clone(), || {

@@ -118,7 +118,12 @@ impl ArchTrait for Arch {
         }
         Self::set_kernel_page_table(val);
     }
+    fn reset() -> ! {
+        crate::boot_monitor::request_power(true);
+        ax_cpu::interrupt::halt()
+    }
     fn shutdown() -> ! {
+        crate::boot_monitor::request_power(false);
         ax_cpu::interrupt::halt()
     }
     fn secondary_entry_fn_address() -> *const () {

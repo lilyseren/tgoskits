@@ -132,6 +132,9 @@ pub use axplat_dyn::reclaimed_initramfs;
 pub use axplat_dyn::{ExecutionSnapshot, HandoffError, PhysicalRange};
 #[cfg(any(test, feature = "host-test"))]
 pub mod monitor {
+    pub fn observer_status() -> Option<[u32; 9]> {
+        None
+    }
     pub const fn available() -> bool {
         false
     }

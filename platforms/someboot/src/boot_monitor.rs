@@ -55,6 +55,20 @@ mod backend {
         write(base, 16, crate::arch::irq::systimer_irq().raw() as u32);
         stage(1, 0);
     }
+    // Only the negotiated board observer may accept power requests. This
+    // command is independent of a frozen diagnostic snapshot.
+    pub(crate) fn request_power(reset: bool) {
+        let base = BASE.load(Ordering::Acquire);
+        if base != 0 && read(base, 26) == 0x5057_5231 {
+            write(base, 25, if reset { 0x5253_5431 } else { 0x4f46_4631 });
+            ax_cpu::barrier::data_sync_system();
+        }
+    }
+    /// Independent samples, not an atomic snapshot. No IRQ masking or locks.
+    pub fn observer_status() -> Option<[u32; 9]> {
+        let base = BASE.load(Ordering::Acquire);
+        (base != 0).then(|| [22, 23, 24, 5, 6, 7, 8, 2, 27].map(|word| read(base, word)))
+    }
     pub fn available() -> bool {
         BASE.load(Ordering::Acquire) != 0
     }
@@ -141,6 +155,9 @@ mod backend {
 
 #[cfg(not(target_arch = "arm"))]
 mod backend {
+    pub fn observer_status() -> Option<[u32; 9]> {
+        None
+    }
     pub const fn available() -> bool {
         false
     }
@@ -151,8 +168,11 @@ mod backend {
 }
 
 #[cfg(target_arch = "arm")]
+pub(crate) use backend::request_power;
+
+#[cfg(target_arch = "arm")]
 pub(crate) fn initialize() {
     backend::initialize();
 }
 
-pub use backend::{available, clock_event, heartbeat, stage, switched};
+pub use backend::{available, clock_event, heartbeat, observer_status, stage, switched};

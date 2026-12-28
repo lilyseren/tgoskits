@@ -39,6 +39,10 @@ fn panic_primary(info: &impl Display) -> ! {
 }
 
 fn panic_shutdown() -> ! {
+    // Keep the fatal console available to independent boot observers.
+    if crate::hal::boot::monitor::available() {
+        ax_cpu::interrupt::halt()
+    }
     crate::hal::power::system_off()
 }
 

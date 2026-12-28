@@ -11,7 +11,7 @@ struct watch { uint32_t beat, sequence, changed, irq_at_change; int started; };
 /* Pure decision logic also compiled into the host boundary check. */
 int monitor_watch(struct watch *w, uint32_t now, uint32_t beat,
                   uint32_t sequence, uint32_t irq, uint32_t buttons) {
-    if ((buttons & 12u) == 12u) return 1;
+    if ((buttons & 12u) == 12u || (buttons & 0x308u) == 0x308u) return 1;
     if (beat != w->beat || (!w->started && sequence != w->sequence)) {
         w->beat = beat; w->sequence = sequence; w->changed = now;
         w->irq_at_change = irq;
@@ -112,13 +112,28 @@ static void field(unsigned row, const char *name, uint32_t value) {
 static void pair(unsigned row, const char *name, uint32_t hi, uint32_t lo) {
     text(row,0,name); hex(row,5,hi); text(row,13,":"); hex(row,14,lo);
 }
-static void draw(unsigned page, unsigned reason, int irq_live) {
+static void clear_bottom(void) {
     for (unsigned b=0;b<2;++b) {
         if (b && bottom[1]==bottom[0]) continue;
         volatile uint32_t *out=(volatile uint32_t *)bottom[b];
         for (unsigned i=0;i<320u*240u*3u/4u;++i) out[i]=0;
     }
-    text(0,0,"ARM9 V34 FROZEN LOG");
+}
+static void live_boot(void) {
+    clear_bottom();
+    text(0,0,"ARM9 V41 LIVE / HEX");
+    field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
+    field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
+    field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
+    field(8,"SWITCH",SHARED[8]); field(9,"SEQ",SHARED[4]);
+    text(11,0,"START SELECT TO FREEZE");
+    text(12,0,"OR L R START");
+    text(14,0,"PHOTO IF STUCK");
+    drain(); SHARED[27]++;
+}
+static void draw(unsigned page, unsigned reason, int irq_live) {
+    clear_bottom();
+    text(0,0,"ARM9 V41 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -141,7 +156,7 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         }
         text(14,0,"LEFT/RIGHT  PHOTO NOW");
     }
-    drain();
+    drain(); SHARED[27]++;
 }
 static void capture(void) {
     SHARED[2]=1;drain();partial=1;
@@ -167,14 +182,52 @@ void boot_monitor_arm9_init(void) {
     timer_write(3,0x84);timer_write(1,0x83);
     drain();SHARED[0]=0x31474d42u;drain();
 }
+/* I2C2, MCU write address 0x4a. Power register 0x20 uses bit 0
+ * for power-off and bit 2 for normal reset. No unbounded bus waits. */
+static int bus_idle(volatile uint8_t *bus) {
+    for (unsigned n=0;n<1000000;++n)
+        if (!(bus[1]&0x80)) return 1;
+    return 0;
+}
+static int mcu_byte(volatile uint8_t *bus, uint8_t data, uint8_t control) {
+    bus[0]=data;
+    bus[1]=control;
+    return bus_idle(bus) && (bus[1]&0x10);
+}
+static void request_power(uint8_t command) {
+    volatile uint8_t *bus=(volatile uint8_t *)0x10144000u;
+    for (unsigned n=0;n<3;n++) {
+        if (!bus_idle(bus)) return;
+        if (mcu_byte(bus,0x4a,0xc2) && mcu_byte(bus,0x20,0xc0) &&
+            mcu_byte(bus,command,0xc1)) return;
+        if (!bus_idle(bus)) return;
+        bus[1]=0xc5;
+    }
+}
 void boot_monitor_arm9_run(void) {
     if (SHARED[0]!=0x31474d42u) for (;;) __asm__ volatile("nop");
+    SHARED[26]=0x50575231u;drain();
     struct watch watch={0,0,now(),0,0};
+    uint32_t live_stamp=0, live_poll=0;
+    int boot_display=1;
     unsigned reason=0,page=0;int irq_live=0;
     uint32_t previous_keys=0, redraw=0, polls=0;
     for (;;) {
         uint32_t stamp=now(),buttons=keys();
+        uint32_t power=SHARED[25];
+        if (power==0x52535431u || power==0x4f464631u) {
+            SHARED[25]=0;drain();
+            request_power(power==0x52535431u ? 4 : 1);
+        }
         SHARED[22]=++polls;SHARED[23]=stamp;SHARED[24]=buttons;
+        /* Stop normal drawing permanently before userspace owns the keyboard.
+         * A frozen display is deliberately independent of the ARM11 console. */
+        if (SHARED[5]>=101u) boot_display=0;
+        if (!reason && boot_display && (!live_poll ||
+            (uint32_t)(stamp-live_stamp)>=TICKS_PER_SECOND/2 ||
+            (uint32_t)(polls-live_poll)>=64u)) {
+            live_boot(); live_stamp=stamp; live_poll=polls;
+        }
         if (!reason) {
             reason=(unsigned)monitor_watch(&watch,stamp,SHARED[6],SHARED[4],SHARED[7],buttons);
             if (reason) { irq_live=SHARED[7]!=watch.irq_at_change;capture();draw(0,reason,irq_live);redraw=stamp; }
@@ -204,6 +257,7 @@ int main(void) {
     assert(monitor_watch(&w,200+20*TICKS_PER_SECOND,1,1,60,0)==2);
     assert(!monitor_watch(&w,300+20*TICKS_PER_SECOND,2,2,61,0));
     assert(monitor_watch(&w,301+20*TICKS_PER_SECOND,2,2,61,12)==1);
+    assert(monitor_watch(&w,301+20*TICKS_PER_SECOND,2,2,61,0x308)==1);
     struct watch early={0,0,0,0,0};
     assert(monitor_watch(&early,60*TICKS_PER_SECOND,0,0,0,0)==3);
     struct watch progress={0,0,0,0,0};

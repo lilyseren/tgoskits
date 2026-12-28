@@ -49,7 +49,15 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
     #[cfg(starry_drm)]
     crate::pseudofs::dev::init_drm_kapi();
 
+    if ax_runtime::hal::boot::monitor::available() {
+        ax_runtime::hal::boot::monitor::stage(97, 0);
+        ax_println!("[boot 97] pseudo filesystems");
+    }
     pseudofs::mount_all().expect("Failed to mount pseudofs");
+    if ax_runtime::hal::boot::monitor::available() {
+        ax_runtime::hal::boot::monitor::stage(98, 0);
+        ax_println!("[boot 98] workers");
+    }
     crate::file::epoll::start_epoll_notify_worker();
     spawn_alarm_task();
     crate::mm::spawn_reclaimer_task();
@@ -57,6 +65,10 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
 
     ax_alloc::register_page_reclaim_fn(ax_fs_ng::vfs::page_cache_reclaim);
 
+    if ax_runtime::hal::boot::monitor::available() {
+        ax_runtime::hal::boot::monitor::stage(99, 0);
+        ax_println!("[boot 99] init lookup");
+    }
     let mut selected = None;
     for candidate in paths {
         let Ok(loc) = current_fs_context().lock().resolve(candidate) else {
@@ -66,6 +78,10 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
             new_user_image_builder().expect("Failed to create unpublished user address space");
         let mut args = alloc::vec![candidate.clone()];
         args.extend_from_slice(init_args);
+    if ax_runtime::hal::boot::monitor::available() {
+        ax_runtime::hal::boot::monitor::stage(100, 0);
+        ax_println!("[boot 100] init ELF");
+    }
         match load_user_app(
             &mut builder,
             loc.clone(),
@@ -75,10 +91,19 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
             &crate::task::Cred::root(),
         ) {
             Ok(image) => {
+    if ax_runtime::hal::boot::monitor::available() {
+        ax_runtime::hal::boot::monitor::stage(101, 0);
+        ax_println!("[boot 101] init mapped");
+    }
                 selected = Some((loc, builder, image, args));
                 break;
             }
-            Err(error) => warn!("Failed to execute init {candidate}: {error:?}"),
+            Err(error) => {
+                if ax_runtime::hal::boot::monitor::available() {
+                    ax_println!("init {candidate} failed: {error:?}");
+                }
+                warn!("Failed to execute init {candidate}: {error:?}");
+            }
         }
     }
     let (loc, image_builder, loaded_image, args) =

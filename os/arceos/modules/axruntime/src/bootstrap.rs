@@ -254,14 +254,23 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
 
     {
         ax_hal::boot::monitor::stage(48, 0);
+        if ax_hal::boot::monitor::available() {
+            ax_println!("[boot 48] filesystem");
+        }
         crate::fs::init(ax_hal::boot::bootargs());
         ax_hal::boot::monitor::stage(49, 0);
+        if ax_hal::boot::monitor::available() {
+            ax_println!("[boot 49] filesystem ready");
+        }
     }
 
     #[cfg(feature = "display")]
     {
         {
             ax_hal::boot::monitor::stage(64, 0);
+            if ax_hal::boot::monitor::available() {
+                ax_println!("[boot 64] display");
+            }
             crate::devices::init_gpu();
             ax_hal::boot::monitor::stage(65, 0);
         }
@@ -271,6 +280,9 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
     #[cfg(feature = "input")]
     {
         ax_hal::boot::monitor::stage(66, 0);
+        if ax_hal::boot::monitor::available() {
+            ax_println!("[boot 66] input");
+        }
         crate::devices::init_input();
         ax_hal::boot::monitor::stage(67, 0);
     }
@@ -307,6 +319,9 @@ pub fn rust_main(cpu_id: usize, arg: usize) -> ! {
     #[cfg(all(feature = "smp", feature = "ipi"))]
     {
         ax_hal::boot::monitor::stage(80, 0);
+        if ax_hal::boot::monitor::available() {
+            ax_println!("[boot 80] runtime");
+        }
         crate::fs::online_smp();
         ax_hal::boot::monitor::stage(81, 0);
     }
