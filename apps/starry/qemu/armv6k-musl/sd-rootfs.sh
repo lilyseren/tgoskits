@@ -30,6 +30,7 @@ if [ "$policy" = starry-partition ]; then
         umount /mnt/rootfs
         exit 1
     fi
+    export STARRY_PARTITION_READY=1
 fi
 if /root/rootfs-shell.sh; then
     echo "Returned to the bootstrap terminal."

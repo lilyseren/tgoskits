@@ -24,6 +24,8 @@ p.add_argument('--dynamic-busybox', type=Path)
 source = p.add_mutually_exclusive_group()
 source.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
 source.add_argument('--sd-rootfs-partition', help='direct read-only ext4 source, e.g. /dev/mmcblk0p2')
+p.add_argument('--weston-sd-log', action='store_true',
+               help='launch Weston once from p2 and export RAM logs to FAT p1 after exit')
 p.add_argument('--output-dir', type=Path, default=root / 'target/user/armv6k-musl')
 p.add_argument('--touch-calibration', type=Path, help='embed four validated ADC coordinates for this device')
 a = p.parse_args()
@@ -43,6 +45,8 @@ if a.touch_calibration:
         p.error('invalid touch calibration: ' + str(error))
 if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..' in Path(a.sd_rootfs_image).parts:
     p.error('--sd-rootfs-image must name an image below /sdcard')
+if a.weston_sd_log and a.sd_rootfs_partition != '/dev/mmcblk0p2':
+    p.error('--weston-sd-log requires --sd-rootfs-partition /dev/mmcblk0p2')
 if a.sd_rootfs_partition is not None:
     if a.sd_rootfs != 'ro' or not re.fullmatch(r'/dev/mmcblk[0-9]+p[1-9][0-9]*', a.sd_rootfs_partition):
         p.error('--sd-rootfs-partition requires --sd-rootfs ro and an MMC partition device')
@@ -137,6 +141,8 @@ if a.interactive:
     for helper in ['mount-sd.sh', 'mount-rootfs.sh', 'rootfs-shell.sh', 'unmount-rootfs.sh',
                    'sd-rootfs.sh', 'unmount-sd.sh']:
         file('root/'+helper, (src/helper).read_bytes())
+    if a.weston_sd_log:
+        file('etc/weston-sd-log.sh', (src/'weston-sd-log.sh').read_bytes())
     if a.sd_rootfs != 'off':
         rootfs_args = shlex.quote(a.sd_rootfs_image)
         if a.sd_rootfs_partition:

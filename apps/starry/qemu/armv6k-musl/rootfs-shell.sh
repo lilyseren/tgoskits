@@ -20,6 +20,9 @@ if ! mountpoint -q "$root/tmp"; then
     mount --bind /tmp "$root/tmp"
     chmod 1777 "$root/tmp"
 fi
+if [ -x /etc/weston-sd-log.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
+    /etc/weston-sd-log.sh "$root" || echo 'SD LOG FAILED; inspect /tmp in RAM before reboot.' >&2
+fi
 printf 'Entering SD rootfs; exit returns to the original terminal.\n'
 printf 'Prepared mounts remain until ./unmount-rootfs.sh is run.\n'
 STARRY_SD_ROOTFS=1 HOME=/root SHELL=/bin/bash HISTFILE=/tmp/rootfs-history PS1='rootfs:\w# ' exec chroot "$root" /bin/sh -c 'cd /root && exec /bin/bash --noprofile -i'
