@@ -1,0 +1,12 @@
+cd /root || exit 1
+source /root/.bashrc
+function ./weston.sh {
+    local rc=0
+    /tmp/starry-tools/busybox sh /tmp/starry-tools/desktop.sh "$@" || rc=$?
+    if [[ $rc == 85 && -f /tmp/starry-tools/request ]]; then exit 85; fi
+    return "$rc"
+}
+weston.sh() { ./weston.sh "$@"; }
+poweroff() { echo poweroff > /tmp/starry-tools/request && exit 85; }
+reboot() { echo reboot > /tmp/starry-tools/request && exit 85; }
+echo 'Desktop: ./weston.sh    System: poweroff / reboot    Bootstrap: exit'

@@ -300,10 +300,22 @@ static int start_repaint(struct weston_output *output)
 }
 static int repaint(struct weston_output *base)
 {
+    static bool first = true;
+    /* Keep the text console visible while clients load. Suspend it before
+     * the first pixel is written, then let the launcher restore it. */
+    if (first && getenv("STARRY_DEFER_CONSOLE")) {
+        int fd = open("/sys/class/vtconsole/vtcon1/bind", O_WRONLY | O_CLOEXEC);
+        if (fd < 0 || write(fd, "0\n", 2) != 2) {
+            if (fd >= 0) close(fd);
+            weston_log("fbdev: cannot release console\n");
+            weston_compositor_exit_with_code(base->compositor, EXIT_FAILURE);
+            return -1;
+        }
+        close(fd);
+    }
 	struct fbdev_output *out=to_output(base); pixman_region32_t damage;
 	pixman_region32_init(&damage); weston_output_flush_damage_for_primary_plane(base,&damage);
 	base->compositor->renderer->repaint_output(base,&damage,out->renderbuffer);
-    static bool first = true;
     if (first) { weston_log("fbdev: first repaint complete\n"); first = false; }
 	pixman_region32_fini(&damage); weston_output_arm_frame_timer(base,out->timer); return 0;
 }

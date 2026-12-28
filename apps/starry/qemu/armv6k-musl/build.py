@@ -23,8 +23,9 @@ p.add_argument('--musl-license', type=Path)
 p.add_argument('--dynamic-busybox', type=Path)
 source = p.add_mutually_exclusive_group()
 source.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
-source.add_argument('--sd-rootfs-partition', help='direct read-only ext4 source, e.g. /dev/mmcblk0p2')
+source.add_argument('--sd-rootfs-partition', help='direct ext4 source, e.g. /dev/mmcblk0p2')
 p.add_argument('--weston-fbdev', type=Path, help='bundle ARM fbdev module for automatic SD launch')
+p.add_argument('--manual-desktop', action='store_true', help='interactive partition shell with managed Weston and power commands')
 p.add_argument('--weston-sd-log', action='store_true',
                help='launch Weston once from p2 and export RAM logs to FAT p1 after exit')
 p.add_argument('--output-dir', type=Path, default=root / 'target/user/armv6k-musl')
@@ -48,13 +49,16 @@ if not re.fullmatch(r'/sdcard/[A-Za-z0-9_./-]+[.]img', a.sd_rootfs_image) or '..
     p.error('--sd-rootfs-image must name an image below /sdcard')
 if a.weston_fbdev:
     module = a.weston_fbdev.read_bytes()
-    if not a.weston_sd_log or module[:6] != b'\x7fELF\x01\x01' or module[16:20] != b'\x03\x00\x28\x00':
-        p.error('--weston-fbdev requires --weston-sd-log and a little-endian ARM ELF shared object')
+    if not (a.weston_sd_log or a.manual_desktop) or module[:6] != b'\x7fELF\x01\x01' or module[16:20] != b'\x03\x00\x28\x00':
+        p.error('--weston-fbdev requires a desktop mode and a little-endian ARM ELF shared object')
+if a.manual_desktop and (a.weston_sd_log or not a.weston_fbdev or a.sd_rootfs != 'rw' or
+                         a.sd_rootfs_partition != '/dev/mmcblk0p2'):
+    p.error('manual desktop needs the module, rw partition 2 and no automatic launch')
 if a.weston_sd_log and a.sd_rootfs_partition != '/dev/mmcblk0p2':
     p.error('--weston-sd-log requires --sd-rootfs-partition /dev/mmcblk0p2')
 if a.sd_rootfs_partition is not None:
-    if a.sd_rootfs != 'ro' or not re.fullmatch(r'/dev/mmcblk[0-9]+p[1-9][0-9]*', a.sd_rootfs_partition):
-        p.error('--sd-rootfs-partition requires --sd-rootfs ro and an MMC partition device')
+    if a.sd_rootfs not in ('ro', 'rw') or not re.fullmatch(r'/dev/mmcblk[0-9]+p[1-9][0-9]*', a.sd_rootfs_partition):
+        p.error('--sd-rootfs-partition requires --sd-rootfs ro/rw and an MMC partition device')
 if a.sd_rootfs != 'off' and not a.interactive:
     p.error('--sd-rootfs requires interactive mode')
 if bool(a.busybox) != bool(a.bash):
@@ -140,6 +144,7 @@ if a.interactive:
     file('etc/group', b'root:x:0:\n', 0o100644)
     file('root/.bashrc', b'export PS1="starry:\\w# "\nexport TERM=vt100\nexport TERMINFO=/usr/share/terminfo\n'
         b'export LC_ALL=C\nprintf "\\nTry: neofetch --off, nano /tmp/note, ls, ps, free\\n"\n'
+        b'if [ -x /etc/power.sh ]; then poweroff() { /etc/power.sh poweroff; }; reboot() { /etc/power.sh reboot; }; fi\n'
         b'if [ -f /etc/terminal-startup.sh ]; then . /etc/terminal-startup.sh; fi\n', 0o100644)
     file('root/enable-fb0.sh', b'#!/bin/sh\nset -e\nprintf "1\\n" > /sys/class/vtconsole/vtcon1/bind\n')
     file('bin/enable-fb0', b'#!/bin/sh\nexec /root/enable-fb0.sh\n')
@@ -149,8 +154,14 @@ if a.interactive:
     if a.weston_fbdev:
         overlay = root/'apps/starry/rootfs/arm32/board/overlay'
         file('etc/fbdev-backend.so', module)
-        file('etc/weston.ini', (overlay/'etc/xdg/weston/weston.ini').read_bytes(), 0o100644)
+        config = (overlay/'etc/xdg/weston/weston.ini').read_bytes()
+        if a.manual_desktop:
+            config = config.replace(b'/usr/bin/starry-desktop-terminal', b'/tmp/starry-tools/gui-terminal')
+        file('etc/weston.ini', config, 0o100644)
         file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
+    if a.manual_desktop:
+        for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc']:
+            file('etc/'+helper, (src/helper).read_bytes())
     if a.weston_sd_log:
         file('etc/weston-sd-log.sh', (src/'weston-sd-log.sh').read_bytes())
     if a.sd_rootfs != 'off':

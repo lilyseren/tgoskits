@@ -1,0 +1,3 @@
+#!/bin/sh
+export SHELL=/bin/bash
+exec /bin/bash --noprofile --rcfile /tmp/starry-tools/gui.rc -i

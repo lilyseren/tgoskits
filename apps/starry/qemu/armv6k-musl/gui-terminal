@@ -1,0 +1,3 @@
+#!/bin/sh
+export SHELL=/tmp/starry-tools/gui-shell
+exec /usr/bin/weston-terminal --maximized --shell="$SHELL"

@@ -1,0 +1,14 @@
+source /root/.bashrc
+session=/tmp/starry-tools/running
+echo "$$" > "$session/bash-$$"
+trap '/tmp/starry-tools/rm -f "$session/bash-$$"' EXIT
+desktop_power() {
+    local compositor
+    read -r compositor < "$session/compositor" || return 1
+    [[ $compositor =~ ^[1-9][0-9]+$ ]] || return 1
+    echo "$1" > "$session/action" || return 1
+    kill -TERM "$compositor" || { /tmp/starry-tools/rm -f "$session/action"; return 1; }
+    exit
+}
+poweroff() { desktop_power poweroff; }
+reboot() { desktop_power reboot; }

@@ -7,12 +7,12 @@ case "$mode" in ro|rw) ;; *) echo "Usage: sd-rootfs.sh [ro|rw] [image-or-partiti
 # Use helpers from the bootstrap root, even when invoked through PATH.
 case "$policy" in
     starry-partition)
-        if [ "$mode" != ro ] || [ ! -b "$source" ]; then
-            echo "Expected a read-only block device at $source; no image fallback." >&2
+        if [ ! -b "$source" ]; then
+            echo "Expected a block device at $source; no image fallback." >&2
             exit 1
         fi
         mkdir -p /sdcard
-        printf 'Direct ext4 rootfs: %s (read-only)\n' "$source"
+        printf 'Direct ext4 rootfs: %s (checking identity)\n' "$source"
         ;;
     manual)
         case "$source" in
@@ -21,7 +21,9 @@ case "$policy" in
         ;;
     *) echo "Unknown rootfs policy: $policy" >&2; exit 1 ;;
 esac
-/root/mount-rootfs.sh "$source" "$mode"
+initial=$mode
+if [ "$policy" = starry-partition ]; then initial=ro; fi
+/root/mount-rootfs.sh "$source" "$initial"
 if [ "$policy" = starry-partition ]; then
     # Reject an unrelated partition before starting programs from it.
     if ! grep -qx 'ID=starryos' /mnt/rootfs/etc/os-release ||
@@ -29,6 +31,10 @@ if [ "$policy" = starry-partition ]; then
         echo "Unexpected rootfs on $source; refusing chroot." >&2
         umount /mnt/rootfs
         exit 1
+    fi
+    if [ "$mode" = rw ]; then
+        umount /mnt/rootfs
+        /root/mount-rootfs.sh "$source" rw
     fi
     export STARRY_PARTITION_READY=1
 fi

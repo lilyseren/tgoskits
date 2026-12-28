@@ -20,6 +20,28 @@ if ! mountpoint -q "$root/tmp"; then
     mount --bind /tmp "$root/tmp"
     chmod 1777 "$root/tmp"
 fi
+if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
+    tools=/tmp/starry-tools
+    mkdir -p "$tools"
+    chmod 700 "$tools"
+    cp /bin/busybox /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh /etc/weston.ini /etc/fbdev-backend.so "$tools/"
+    for app in cat chmod mkdir mount mountpoint umount sync tail cp fsync cmp grep sleep rm; do
+        ln -sf busybox "$tools/$app"
+    done
+    if [ -r /proc/boot_observer ]; then
+        cat /proc/boot_observer | tee -a "$root/root/boot-observer.log"
+    fi
+    echo 'Entering writable rootfs Bash. Start the desktop with ./weston.sh'
+    rc=0
+    STARRY_SD_ROOTFS=1 HOME=/root SHELL=/bin/bash HISTFILE=/tmp/rootfs-history \
+        chroot "$root" /bin/bash --noprofile --rcfile /tmp/starry-tools/desktop.rc -i || rc=$?
+    if [ "$rc" = 85 ] && [ -f "$tools/request" ]; then
+        action=$(cat "$tools/request")
+        rm -f "$tools/request"
+        exec /etc/power.sh "$action"
+    fi
+    exit "$rc"
+fi
 if [ -x /etc/weston-sd-log.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
     /etc/weston-sd-log.sh "$root" || echo 'SD LOG FAILED; inspect /tmp in RAM before reboot.' >&2
 fi
