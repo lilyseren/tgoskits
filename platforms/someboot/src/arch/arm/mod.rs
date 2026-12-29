@@ -214,9 +214,7 @@ impl SystimerArch for Arch {
         clock::cancel();
     }
     fn systimer_resume_oneshot(deadline_ticks: u64) {
-        clock::deadline(deadline_ticks);
-        clock::mask(true);
-        clock::sample(3);
+        clock::resume(deadline_ticks);
     }
     fn systimer_ack() {
         clock::ack();

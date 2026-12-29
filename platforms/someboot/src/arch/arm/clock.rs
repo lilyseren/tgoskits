@@ -240,9 +240,23 @@ pub(super) fn mask(enable: bool) {
     );
 }
 pub(super) fn deadline(deadline: u64) {
+    program(deadline, false);
+}
+
+pub(super) fn resume(deadline: u64) {
+    program(deadline, true);
+}
+
+fn program(deadline: u64, resume: bool) {
     let remaining = deadline.saturating_sub(ticks()).clamp(1, u32::MAX as u64) as u32;
     let event = event_offset();
-    let irq = read(event + 8) & irq_mask();
+    // A one-tick event can expire before a later control read/modify/write.
+    // Start the counter and enable delivery together when resuming.
+    let irq = if resume {
+        irq_mask()
+    } else {
+        read(event + 8) & irq_mask()
+    };
     write(event + 8, 0);
     ack();
     write(event, remaining);
@@ -251,7 +265,7 @@ pub(super) fn deadline(deadline: u64) {
         TimerKind::Mpcore => 1,
     };
     write(event + 8, oneshot | irq);
-    sample(2);
+    sample(if resume { 3 } else { 2 });
 }
 
 pub(super) fn mmio_base() -> usize {
