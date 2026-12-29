@@ -11,6 +11,8 @@ case "$policy" in
             echo "Expected a block device at $source; no image fallback." >&2
             exit 1
         fi
+        read -r STARRY_MOUNT_START unused < /proc/uptime || STARRY_MOUNT_START=unknown
+        export STARRY_MOUNT_START
         mkdir -p /sdcard
         printf 'Direct ext4 rootfs: %s (checking identity)\n' "$source"
         ;;
@@ -36,7 +38,8 @@ if [ "$policy" = starry-partition ]; then
         umount /mnt/rootfs
         /root/mount-rootfs.sh "$source" rw
     fi
-    export STARRY_PARTITION_READY=1
+    read -r STARRY_MOUNT_DONE unused < /proc/uptime || STARRY_MOUNT_DONE=unknown
+    export STARRY_MOUNT_DONE STARRY_PARTITION_READY=1
 fi
 if /root/rootfs-shell.sh; then
     echo "Returned to the bootstrap terminal."

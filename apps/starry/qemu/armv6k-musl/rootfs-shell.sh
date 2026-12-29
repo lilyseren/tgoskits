@@ -24,15 +24,18 @@ if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
     tools=/tmp/starry-tools
     mkdir -p "$tools"
     chmod 700 "$tools"
-    cp /bin/busybox /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh /etc/weston.ini /etc/fbdev-backend.so "$tools/"
-    for app in cat chmod mkdir mount mountpoint umount sync tail cp fsync cmp grep sleep rm; do
-        ln -sf busybox "$tools/$app"
-    done
+    # Preserve the initramfs's relative BusyBox links in one process.
+    cp -df /bin/busybox /bin/cat /bin/chmod /bin/mkdir /bin/mount /bin/mountpoint \
+        /bin/umount /bin/sync /bin/tail /bin/cp /bin/fsync /bin/cmp /bin/grep /bin/sleep /bin/rm \
+        /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh \
+        /etc/weston.ini /etc/fbdev-backend.so "$tools/"
     if [ -r /proc/boot_observer ]; then
         cat /proc/boot_observer | tee -a "$root/root/boot-observer.log"
     fi
     echo 'Entering writable rootfs Bash. Start the desktop with ./weston.sh'
     rc=0
+    read -r STARRY_CHROOT_START unused < /proc/uptime || STARRY_CHROOT_START=unknown
+    export STARRY_CHROOT_START
     STARRY_SD_ROOTFS=1 HOME=/root SHELL=/bin/bash HISTFILE=/tmp/rootfs-history \
         chroot "$root" /bin/bash --noprofile --rcfile /tmp/starry-tools/desktop.rc -i || rc=$?
     if [ "$rc" = 85 ] && [ -f "$tools/request" ]; then

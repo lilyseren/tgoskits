@@ -157,6 +157,9 @@ if a.interactive:
         config = (overlay/'etc/xdg/weston/weston.ini').read_bytes()
         if a.manual_desktop:
             config = config.replace(b'/usr/bin/starry-desktop-terminal', b'/tmp/starry-tools/gui-terminal')
+            # The lower-screen keyboard already supplies seat keys through the TTY.
+            # Skip Weston's extra input-panel client on this manual desktop only.
+            config += b'\n[input-method]\npath=\n'
         file('etc/weston.ini', config, 0o100644)
         file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
     if a.manual_desktop:

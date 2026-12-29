@@ -1,6 +1,7 @@
 #!/bin/sh
 # Invoked by the bundled static shell. Keep the partition's launcher intact.
 set -eu
+read -r launch_start unused < /proc/uptime || launch_start=unknown
 tools=/tmp/starry-tools
 export PATH="$tools:/bin:/usr/bin:/sbin:/usr/sbin"
 bind=/sys/class/vtconsole/vtcon1/bind
@@ -40,7 +41,12 @@ trap 'exit 130' INT TERM HUP
 rm -f "$XDG_RUNTIME_DIR/pointer"
 : > "$logs/weston.log"
 : > "$logs/weston-clients.log"
-cat /proc/uptime > "$logs/startup.txt"
+{
+    printf 'mount_start=%s mount_done=%s chroot_start=%s bash_ready=%s launch_start=%s\n' \
+        "${STARRY_MOUNT_START:-unknown}" "${STARRY_MOUNT_DONE:-unknown}" \
+        "${STARRY_CHROOT_START:-unknown}" "${STARRY_BASH_READY:-unknown}" "$launch_start"
+    cat /proc/uptime
+} > "$logs/startup.txt"
 "$tools/busybox" stty -a >> "$logs/startup.txt"
 echo "Starting Weston. Logs in $logs. Ctrl+Alt+Q to return."
 tail -f "$logs/weston.log" "$logs/weston-clients.log" &
