@@ -79,15 +79,19 @@ out = a.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 lib = a.sysroot / 'lib'
 libgcc = subprocess.check_output(['arm-none-eabi-gcc', '-print-libgcc-file-name'], text=True).strip()
-subprocess.run(['clang', '--target=arm-linux-musleabi', '-march=armv6k', '-marm',
-    '-mfloat-abi=soft', *(['-DWITH_SHELLS'] if a.busybox else []), '-O2', '-Wall',
-    '-Wextra', '-Werror', '-fno-pie', '-nostdinc', '-isystem', str(a.sysroot / 'include'),
-    '-c', str(src / ('terminal.c' if a.interactive else 'init.c')), '-o', str(out / 'init.o')], check=True)
-subprocess.run(['clang', '--target=arm-linux-musleabi', '-fuse-ld=lld', '-nostdlib', '-static',
-    '-Wl,--image-base=0x10000', '-Wl,-z,max-page-size=4096', '-Wl,--build-id=none',
-    str(lib/'crt1.o'), str(lib/'crti.o'), str(out/'init.o'), '-L'+str(lib),
-    '-Wl,--start-group', '-lc', libgcc, '-Wl,--end-group', str(lib/'crtn.o'),
-    '-o', str(out/'init')], check=True)
+def compile_static(name, source):
+    subprocess.run(['clang', '--target=arm-linux-musleabi', '-march=armv6k', '-marm',
+        '-mfloat-abi=soft', *(['-DWITH_SHELLS'] if a.busybox else []), '-O2', '-Wall',
+        '-Wextra', '-Werror', '-fno-pie', '-nostdinc', '-isystem', str(a.sysroot / 'include'),
+        '-c', str(src / source), '-o', str(out / (name + '.o'))], check=True)
+    subprocess.run(['clang', '--target=arm-linux-musleabi', '-fuse-ld=lld', '-nostdlib', '-static',
+        '-Wl,--image-base=0x10000', '-Wl,-z,max-page-size=4096', '-Wl,--build-id=none',
+        str(lib/'crt1.o'), str(lib/'crti.o'), str(out/(name + '.o')), '-L'+str(lib),
+        '-Wl,--start-group', '-lc', libgcc, '-Wl,--end-group', str(lib/'crtn.o'),
+        '-o', str(out/name)], check=True)
+compile_static('init', 'terminal.c' if a.interactive else 'init.c')
+if a.manual_desktop:
+    compile_static('bench', 'bench.c')
 archive = bytearray()
 ino = 0
 def entry(name, mode, data=b''):
@@ -157,12 +161,11 @@ if a.interactive:
         config = (overlay/'etc/xdg/weston/weston.ini').read_bytes()
         if a.manual_desktop:
             config = config.replace(b'/usr/bin/starry-desktop-terminal', b'/tmp/starry-tools/gui-terminal')
-            # The lower-screen keyboard already supplies seat keys through the TTY.
-            # Skip Weston's extra input-panel client on this manual desktop only.
-            config += b'\n[input-method]\npath=\n'
         file('etc/weston.ini', config, 0o100644)
         file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
     if a.manual_desktop:
+        file('bin/bench', (out/'bench').read_bytes())
+        file('root/bench.sh', (src/'bench.sh').read_bytes())
         for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc']:
             file('etc/'+helper, (src/helper).read_bytes())
     if a.weston_sd_log:
