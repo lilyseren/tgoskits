@@ -130,7 +130,7 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V51 LIVE / HEX");
+    text(0,0,"ARM9 V52 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
@@ -154,7 +154,7 @@ static void observe(uint32_t stamp) {
 }
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V51 FROZEN LOG");
+    text(0,0,"ARM9 V52 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL" : "STAGE");hex(2,9,frozen[5]);hex(2,18,frozen[6]);
