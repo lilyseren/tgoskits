@@ -244,6 +244,10 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
             }
             ax_cpu::barrier::data_sync_system();
         }
+        #[cfg(target_arch = "arm")]
+        if index == 1 {
+            someboot::boot_monitor::publish_bottom_scanout(physical as u32);
+        }
         let mode = Mode {
             width: 240,
             height: resource.width as u32,

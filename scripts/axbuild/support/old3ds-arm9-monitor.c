@@ -21,6 +21,19 @@ int monitor_watch(struct watch *w, uint32_t now, uint32_t beat,
     return (uint32_t)(now - w->changed) >= limit ? (w->started ? 2 : 3) : 0;
 }
 
+static int valid_bottom(uint32_t address) {
+    return !(address & 3u) && address >= 0x18000000u && address <= 0x18600000u - 320u * 240u * 3u;
+}
+
+/* The native driver can replace both Luma buffers with a new page.
+ * Follow only aligned, fully in-VRAM RGB888 frames, even after capture. */
+static int adopt_scanout(uint32_t slots[2], uint32_t address) {
+    if (!valid_bottom(address) || (address & 4095u) ||
+        (slots[0]==address && slots[1]==address)) return 0;
+    slots[0]=slots[1]=address;
+    return 1;
+}
+
 #ifndef MONITOR_HOST_CHECK
 static uint32_t frozen[WORDS];
 static uint32_t bottom[2];
@@ -47,10 +60,6 @@ static uint32_t now(void) {
 static uint32_t keys(void) {
     return ~(uint32_t)*(volatile uint16_t *)0x10146000u & 0xfffu;
 }
-static int valid_bottom(uint32_t address) {
-    return !(address & 3u) && address >= 0x18000000u && address <= 0x18600000u - 320u * 240u * 3u;
-}
-
 /* Five columns per glyph, least-significant bit at the top. */
 static const uint8_t font[36][5] = {
  {0x3e,0x51,0x49,0x45,0x3e},{0,0x42,0x7f,0x40,0},{0x42,0x61,0x51,0x49,0x46},
@@ -121,19 +130,20 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V41 LIVE / HEX");
+    text(0,0,"ARM9 V42 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
     field(8,"SWITCH",SHARED[8]); field(9,"SEQ",SHARED[4]);
-    text(11,0,"START SELECT TO FREEZE");
+    field(10,"BOTTOM",bottom[0]);
+    text(11,0,"START SELECT SNAPSHOT");
     text(12,0,"OR L R START");
     text(14,0,"PHOTO IF STUCK");
     drain(); SHARED[27]++;
 }
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V41 FROZEN LOG");
+    text(0,0,"ARM9 V42 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -143,7 +153,8 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         pair(9,"IRQ",frozen[14],frozen[13]); field(10,"CPSR OLD",frozen[15]);
         field(11,"A9 TIMER",frozen[23]);
         text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
-        text(13,0,"LEFT/RIGHT EVENT PAGES"); text(14,0,"PHOTO BEFORE POWER OFF");
+        field(13,"A9 LIVE",SHARED[22]); text(13,17,"H"); hex(13,18,SHARED[29]);
+        field(14,"IRQ LIVE",SHARED[30]); text(14,17,"S"); hex(14,18,SHARED[31]);
     } else {
         field(1,"PAGE",page);
         for (unsigned item=0;item<4;++item) {
@@ -222,8 +233,9 @@ void boot_monitor_arm9_run(void) {
         SHARED[22]=++polls;SHARED[23]=stamp;SHARED[24]=buttons;
         /* Stop normal drawing permanently before userspace owns the keyboard.
          * A frozen display is deliberately independent of the ARM11 console. */
+        int moved=adopt_scanout(bottom,SHARED[28]);
         if (SHARED[5]>=101u) boot_display=0;
-        if (!reason && boot_display && (!live_poll ||
+        if (!reason && boot_display && (moved || !live_poll ||
             (uint32_t)(stamp-live_stamp)>=TICKS_PER_SECOND/2 ||
             (uint32_t)(polls-live_poll)>=64u)) {
             live_boot(); live_stamp=stamp; live_poll=polls;
@@ -235,7 +247,8 @@ void boot_monitor_arm9_run(void) {
             unsigned old=page;
             if ((buttons&0x10) && !(previous_keys&0x10)) page=page==8 ? 0 : page+1;
             if ((buttons&0x20) && !(previous_keys&0x20)) page=page==0 ? 8 : page-1;
-            if (page!=old || (uint32_t)(stamp-redraw)>TICKS_PER_SECOND) {
+            if (moved || page!=old || (uint32_t)(stamp-redraw)>TICKS_PER_SECOND ||
+                (uint32_t)(polls-frozen[22])%128u==0) {
                 draw(page,reason,irq_live);redraw=stamp;
             }
         }
@@ -250,6 +263,14 @@ void boot_monitor_arm9_run(void) {
 #else
 #include <assert.h>
 int main(void) {
+    uint32_t slots[2]={0x18123400,0x18167000};
+    assert(!adopt_scanout(slots,0));
+    assert(!adopt_scanout(slots,0x18000004));
+    assert(!adopt_scanout(slots,0x185ff000));
+    assert(slots[0]==0x18123400 && slots[1]==0x18167000);
+    assert(adopt_scanout(slots,0x18200000));
+    assert(slots[0]==0x18200000 && slots[1]==0x18200000);
+    assert(!adopt_scanout(slots,0x18200000));
     struct watch w={0,0,0,0,0};
     assert(!monitor_watch(&w,100,0,1,0,0));
     assert(!monitor_watch(&w,200,1,1,2,0));

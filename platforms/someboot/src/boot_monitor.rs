@@ -1,5 +1,5 @@
 //! Optional independent board observer. Absence is explicit through `available`.
-//! No address, scheduler policy, allocator or device ownership crosses this API.
+//! Board display notifications publish a physical scanout, never a kernel pointer.
 
 #[cfg(target_arch = "arm")]
 mod backend {
@@ -73,9 +73,27 @@ mod backend {
         BASE.load(Ordering::Acquire) != 0
     }
 
-    fn update(f: impl FnOnce(usize, u32)) {
+    /// Notify the firmware observer after the board has committed a new scanout.
+    /// Unlike the event log this must keep working after a manual snapshot.
+    pub fn publish_bottom_scanout(physical: u32) {
         let base = BASE.load(Ordering::Acquire);
-        if base == 0 || read(base, 2) != 0 {
+        if base != 0 {
+            write(base, 28, physical);
+            ax_cpu::barrier::data_sync_system();
+        }
+    }
+
+    fn update(live: Option<usize>, f: impl FnOnce(usize, u32)) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 {
+            return;
+        }
+        if read(base, 2) != 0 {
+            // Separate single-writer counters, one per source. Never change
+            // the committed snapshot or its generation after capture.
+            if let Some(word) = live {
+                write(base, word, read(base, word).wrapping_add(1));
+            }
             return;
         }
         let status = ax_cpu::registers::read_cpsr();
@@ -97,7 +115,7 @@ mod backend {
         }
     }
     pub fn stage(stage: u32, detail: u32) {
-        update(|base, status| {
+        update(None, |base, status| {
             write(base, 5, stage);
             let mut sequence = read(base, 4).wrapping_add(1);
             if sequence == 0 {
@@ -116,7 +134,7 @@ mod backend {
     }
     pub fn heartbeat() {
         let mut report = None;
-        update(|base, _| {
+        update(Some(29), |base, _| {
             let beat = read(base, 6).wrapping_add(1);
             write(base, 6, beat);
             write(base, 17, 1);
@@ -134,7 +152,7 @@ mod backend {
         }
     }
     pub fn clock_event(thread: u64) {
-        update(|base, status| {
+        update(Some(30), |base, status| {
             write(base, 7, read(base, 7).wrapping_add(1));
             write(base, 13, thread as u32);
             write(base, 14, (thread >> 32) as u32);
@@ -142,7 +160,7 @@ mod backend {
         });
     }
     pub fn switched(previous: u64, next: u64, reason: u32) {
-        update(|base, _| {
+        update(Some(31), |base, _| {
             write(base, 8, read(base, 8).wrapping_add(1));
             write(base, 9, previous as u32);
             write(base, 10, (previous >> 32) as u32);
@@ -175,4 +193,6 @@ pub(crate) fn initialize() {
     backend::initialize();
 }
 
+#[cfg(target_arch = "arm")]
+pub use backend::publish_bottom_scanout;
 pub use backend::{available, clock_event, heartbeat, observer_status, stage, switched};
