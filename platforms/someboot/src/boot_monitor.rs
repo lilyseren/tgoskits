@@ -110,6 +110,29 @@ mod backend {
         write(base, 32, seq);
     }
 
+    /// Publish only scalar observations. The ARM9 never follows kernel pointers.
+    pub fn switch_target(sp: usize, lr: usize) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 || read(base, 2) != 0 {
+            return;
+        }
+        write(base, 224, read(base, 8));
+        write(base, 225, ax_cpu::registers::read_sp() as u32);
+        write(base, 226, sp as u32);
+        write(base, 227, lr as u32);
+        write(base, 228, 0);
+        write(base, 60, 0x61);
+    }
+
+    /// Record the static file address and line before panic formatting can fault.
+    pub fn panic_site(file: usize, line: u32) {
+        let base = BASE.load(Ordering::Acquire);
+        if base != 0 && read(base, 2) == 0 && read(base, 230) == 0 {
+            write(base, 229, file as u32);
+            write(base, 230, line);
+        }
+    }
+
     /// IRQ-off scheduler progress since the newest IRQ. Word 63 keeps
     /// counting continuation entries after a freeze for ARM9 liveness checks.
     pub fn scheduler_progress(phase: u32) {
@@ -125,6 +148,7 @@ mod backend {
         }
         match phase {
             3 | 4 => write(base, 61, read(base, 61).wrapping_add(1)),
+            0x68 => write(base, 228, ax_cpu::registers::read_sp() as u32),
             8 => write(base, 62, read(base, 62).wrapping_add(1)),
             _ => {}
         }
@@ -324,6 +348,6 @@ pub(crate) use backend::timer_sample;
 pub use backend::{available, clock_event, heartbeat, observer_status, stage, switched};
 #[cfg(target_arch = "arm")]
 pub use backend::{
-    idle_wait, irq_progress, irq_return_step, irq_sample, irq_ticket, publish_bottom_scanout,
-    scheduler_progress, timer_origin, trap_entry,
+    idle_wait, irq_progress, irq_return_step, irq_sample, irq_ticket, panic_site,
+    publish_bottom_scanout, scheduler_progress, switch_target, timer_origin, trap_entry,
 };

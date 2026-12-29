@@ -1,7 +1,7 @@
 /* Independent board observer, not an ARM9 kernel. No allocation or SD access. */
 #include <stdint.h>
 
-#define WORDS 224u
+#define WORDS 231u
 #define SHARED ((volatile uint32_t *)0x23ef1000u)
 #define MAILBOX ((volatile uint32_t *)0x23ef0000u)
 #define TICKS_PER_SECOND (67027964u / 1024u)
@@ -130,7 +130,7 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V50 LIVE / HEX");
+    text(0,0,"ARM9 V51 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
@@ -154,16 +154,19 @@ static void observe(uint32_t stamp) {
 }
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V50 FROZEN LOG");
+    text(0,0,"ARM9 V51 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
-        text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
-        field(3,"STAGE",frozen[5]); field(4,"BEAT",frozen[6]); field(5,"TIMER",frozen[7]);
-        field(6,"SWITCH",frozen[8]);
-        pair(7,"PREV",frozen[10],frozen[9]); pair(8,"NEXT",frozen[12],frozen[11]);
-        pair(9,"IRQ",frozen[14],frozen[13]); field(10,"CPSR OLD",frozen[15]);
-        field(11,"A9 TIMER",frozen[23]);
-        text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
+        text(2,0,partial ? "PARTIAL" : "STAGE");hex(2,9,frozen[5]);hex(2,18,frozen[6]);
+        field(3,"TMR / SW",frozen[7]);hex(3,18,frozen[8]);
+        pair(4,"PREV",frozen[10],frozen[9]); pair(5,"NEXT",frozen[12],frozen[11]);
+        pair(6,"IRQ",frozen[14],frozen[13]);
+        field(7,"STEP / N",frozen[60]);hex(7,18,frozen[224]);
+        field(8,"SP OUT IN",frozen[225]);hex(8,18,frozen[228]);
+        field(9,"TO SP LR",frozen[226]);hex(9,18,frozen[227]);
+        field(10,"PANIC LN",frozen[229]);hex(10,18,frozen[230]);
+        field(11,"PSR / A9",frozen[15]);hex(11,18,frozen[23]);
+        text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TMR MOVED SINCE LAST BEAT" : "TMR SAME AS LAST BEAT");
         text(13,0,"A9"); hex(13,4,SHARED[22]); text(13,13,"BEAT"); hex(13,18,SHARED[29]);
         text(14,0,"TMR"); hex(14,4,SHARED[30]); text(14,13,"SW"); hex(14,18,SHARED[31]);
     } else if (page==1) {

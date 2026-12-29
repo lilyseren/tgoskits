@@ -40,3 +40,13 @@ pub unsafe fn write_tpidrprw(base: usize) {
 
 #[cfg(feature = "fp-simd")]
 pub use super::fp::UserVfpState;
+
+/// Samples the current mode's SP for diagnostics without dereferencing it.
+pub fn read_sp() -> usize {
+    let sp: usize;
+    // SAFETY: reading SP does not modify registers other than the declared output.
+    unsafe {
+        core::arch::asm!("mov {}, sp", out(reg) sp, options(nomem, nostack, preserves_flags));
+    }
+    sp
+}

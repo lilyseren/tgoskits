@@ -315,6 +315,8 @@ pub(super) fn bind_bootstrap_runtime_context(
 pub(super) fn finish_runtime_context_switch_tail() -> bool {
     #[cfg(feature = "qperf-metrics")]
     let qperf_incoming_tail_started_ns = crate::clock_event_runtime::monotonic_now().as_nanos();
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(0x68);
     // SAFETY: TaskSystem invokes this with the scheduler baton and local IRQs
     // disabled immediately after entering the incoming context.
     let (_qperf_runtime_tail_started_ns, _qperf_switch_started_ns) = unsafe {
@@ -322,6 +324,8 @@ pub(super) fn finish_runtime_context_switch_tail() -> bool {
             let current = current_runtime_context(cpu_pin)
                 .expect("incoming scheduler context is not runtime-owned");
             // SAFETY: the incoming context exclusively owns its staged one-shot tail.
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x69);
             current.finish_switch_tail()
         })
     };
@@ -344,6 +348,8 @@ pub(super) fn finish_runtime_context_switch_tail() -> bool {
             qperf_incoming_tail_finished_ns,
         );
     }
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(0x6a);
     super::address_space::take_context_switch_reclaim_ready()
 }
 
@@ -651,6 +657,11 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
             let next_context = &*next;
             let previous_arch_context = &mut *previous_context.inner.get();
             let next_arch_context = &mut *next_context.inner.get();
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            {
+                let (sp, lr) = next_arch_context.saved_continuation();
+                ax_hal::boot::monitor::switch_target(sp, lr);
+            }
             debug_assert_eq!(
                 previous_arch_context.task_anchor(),
                 Some(TaskAnchor::new(previous_context.header().as_non_null())),
@@ -677,6 +688,8 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
                 crate::clock_event_runtime::monotonic_now().as_nanos();
             // All CPU binding, FP and active-mm validation precedes the
             // irreversible baton transfer and both commits.
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x62);
             let (prepared, previous_binding) =
                 prepare_runtime_thread_switch(pin, previous_context, next_context);
             #[cfg(feature = "qperf-metrics")]
@@ -687,6 +700,8 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
                 Some(TaskAnchor::new(prepared.next_header())),
                 "prepared switch token must belong to the next task context",
             );
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x63);
             previous_arch_context.prepare_switch_to(next_arch_context);
             #[cfg(feature = "qperf-metrics")]
             let qperf_runtime_tail_started_ns =
@@ -720,6 +735,8 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
             }
             #[cfg(feature = "qperf-metrics")]
             let qperf_switch_started_ns = crate::clock_event_runtime::monotonic_now().as_nanos();
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x64);
             let tail = RuntimeSwitchTail {
                 previous: previous_context.header().as_non_null(),
                 binding: previous_binding,
@@ -735,8 +752,14 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
             // irreversible switch side effect. The resulting move-only token
             // retains this exact CPU pin through the active-mm commit and is
             // then consumed by the incoming continuation handoff.
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x65);
             let switch_baton = crate::guard::prepare_scheduler_switch_baton(pin);
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x66);
             prepared_address_space.commit();
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(0x67);
             switch_baton.transfer();
             // SAFETY: scheduling and IRQ exclusion remain active. Commit consumes
             // the sole publication token after the baton transfer. The next

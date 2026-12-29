@@ -16,5 +16,10 @@ use core::panic::PanicInfo;
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    #[cfg(target_arch = "arm")]
+    if let Some(site) = info.location() {
+        ax_cpu::interrupt::disable_irqs();
+        ax_hal::boot::monitor::panic_site(site.file().as_ptr() as usize, site.line());
+    }
     crate::panic_output::panic_now(info)
 }

@@ -167,6 +167,10 @@ impl TaskContext {
         self.lr = entry;
         self.task_local.set_kernel_tls(kernel_tls);
     }
+    /// Saved SVC stack and continuation for a suspended task, never live registers.
+    pub const fn saved_continuation(&self) -> (usize, usize) {
+        (self.sp, self.lr)
+    }
     /// Associates the runtime-owned, pinned task identity with this context.
     pub fn set_task_anchor(&mut self, anchor: crate::context::TaskAnchor) {
         self.task_local.set_task_anchor(anchor);
