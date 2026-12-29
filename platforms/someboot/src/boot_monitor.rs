@@ -103,7 +103,32 @@ mod backend {
         ax_cpu::barrier::data_sync_system();
         write(base, slot, seq);
         ax_cpu::barrier::data_sync_system();
+        write(base, 60, 0);
+        write(base, 61, 0);
+        write(base, 62, 0);
+        write(base, 63, 0);
         write(base, 32, seq);
+    }
+
+    /// IRQ-off scheduler progress since the newest IRQ. Word 63 keeps
+    /// counting continuation entries after a freeze for ARM9 liveness checks.
+    pub fn scheduler_progress(phase: u32) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 {
+            return;
+        }
+        if phase == 4 {
+            write(base, 63, read(base, 63).wrapping_add(1));
+        }
+        if read(base, 2) != 0 {
+            return;
+        }
+        match phase {
+            3 | 4 => write(base, 61, read(base, 61).wrapping_add(1)),
+            8 => write(base, 62, read(base, 62).wrapping_add(1)),
+            _ => {}
+        }
+        write(base, 60, phase);
     }
 
     /// Each phase is a single aligned word update before IRQ-return scheduling.
@@ -300,5 +325,5 @@ pub use backend::{available, clock_event, heartbeat, observer_status, stage, swi
 #[cfg(target_arch = "arm")]
 pub use backend::{
     idle_wait, irq_progress, irq_return_step, irq_sample, irq_ticket, publish_bottom_scanout,
-    timer_origin, trap_entry,
+    scheduler_progress, timer_origin, trap_entry,
 };

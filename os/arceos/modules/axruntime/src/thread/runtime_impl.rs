@@ -585,6 +585,8 @@ impl_task_runtime! {
         }
 
         unsafe fn switch_context(plan: RuntimeSwitchPlan) {
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(6);
             // SAFETY: the TaskRuntime contract passes one committed move-only
             // switch transaction under the active scheduler baton.
             unsafe { switch_runtime_context(plan) };
@@ -600,6 +602,8 @@ impl_task_runtime! {
         }
 
         fn trace_sched_switch(record: SchedSwitchRecord) -> Option<fn()> {
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(5);
             ax_hal::boot::monitor::switched(record.previous_thread, record.next_thread, record.reason);
             if !SCHED_SWITCH_TRACE_ENABLED.load(Ordering::Acquire) {
                 return None;

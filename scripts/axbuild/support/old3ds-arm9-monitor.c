@@ -130,7 +130,7 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V45 LIVE / HEX");
+    text(0,0,"ARM9 V50 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
@@ -154,7 +154,7 @@ static void observe(uint32_t stamp) {
 }
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V45 FROZEN LOG");
+    text(0,0,"ARM9 V50 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -192,7 +192,10 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         field(11,"IRQ SEQ",frozen[32]);
         field(12,"LIVE PC",SHARED[33]);
         field(13,"REASON",frozen[21]);
-        text(14,0,"RIGHT FOR TIMELINE");
+        hex(11,18,frozen[60]); /* scheduler phase */
+        hex(12,18,frozen[61]); /* frames entered */
+        hex(13,18,frozen[62]); /* frames released */
+        field(14,"REPEAT",frozen[63]);hex(14,18,SHARED[63]);
     } else if (page==3) {
         text(1,0,"3 EVERY 2S NEWEST FIRST");
         text(2,0,"BEAT     TIMER    SWITCH");

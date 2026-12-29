@@ -330,9 +330,16 @@ fn exit_lock_preempt(origin: PreemptExitOrigin, token: cpu_local::PreemptionToke
     // baton or a later safe point owns the observation. Releasing it never
     // clears the pending bit; the scheduler tail republishes the authoritative
     // ax-task state after it has processed the current runqueue.
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    if irq_return && must_schedule {
+        ax_hal::boot::monitor::scheduler_progress(1);
+    }
     pending.release();
 
     if must_schedule {
+        #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+        ax_hal::boot::monitor::scheduler_progress(2);
+
         use ax_task::runtime::switch::RuntimeSchedulerEntry;
 
         let entry = match origin {
@@ -469,6 +476,8 @@ pub(crate) fn enter_scheduler_frame_guard(
         }
         #[cfg(feature = "qperf-metrics")]
         crate::thread::record_irq_return_scheduler_continuation();
+        #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+        ax_hal::boot::monitor::scheduler_progress(4);
         if !enter_irq_return_continuation_scheduler() {
             return RuntimeSchedulerFrameEnterResult::failure();
         }
@@ -488,6 +497,8 @@ pub(crate) fn enter_scheduler_frame_guard(
 
     ax_cpu::interrupt::disable_irqs();
     // SAFETY: local IRQ exclusion pins this CPU until the callback returns.
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(3);
     let capabilities =
         unsafe { with_irq_disabled_cpu_pin(|pin| claim_scheduler_cpu_state(pin, entry)) };
     let Some(capabilities) = capabilities else {
@@ -571,11 +582,15 @@ fn exit_scheduler_frame_guard_inner(
     // SAFETY: the checked IRQ mask prevents migration until the callback returns.
     unsafe {
         with_irq_disabled_cpu_pin(|pin| {
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::scheduler_progress(7);
             publish_preemption_pending_pinned(pin, needs_reschedule);
             with_guard_state_mut_pinned(pin, |state| state.exit_scheduler_preempt(owner));
             crate::clock_event_runtime::finish_deferred_rearm_pinned(pin);
         });
     }
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::scheduler_progress(8);
     match return_to {
         RuntimeSchedulerReturn::Task => {
             ax_cpu::interrupt::enable_irqs();
