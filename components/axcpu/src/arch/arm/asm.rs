@@ -113,6 +113,11 @@ pub(crate) fn mp11_physically_tagged_icache() -> bool {
 /// No remote CPU is covered.
 pub fn flush_tlb(_vaddr: Option<VirtAddr>) {
     super::cache::publish_page_tables();
+    invalidate_published_translations();
+}
+
+// The caller must have published all table stores before entering this helper.
+fn invalidate_published_translations() {
     // SAFETY: these operations invalidate only local CPU translation state.
     unsafe {
         asm!("mcr p15, 0, {zero}, c8, c7, 0", zero = in(reg) 0u32, options(nostack));
@@ -156,7 +161,11 @@ pub unsafe fn install_user_address_space(address_space: crate::mmu::HardwareAddr
     unsafe {
         write_user_page_table(address_space.root());
     }
-    flush_tlb(None);
+    // The TTBR write already published descriptors via write_kernel_page_table.
+    // IRQs remain masked and this path makes no intervening page-table stores.
+    // Preserve completion ordering without a second full MP11 L1D clean.
+    data_sync_system();
+    invalidate_published_translations();
 }
 
 /// Probes current user read/write permission without touching the addressed page.
