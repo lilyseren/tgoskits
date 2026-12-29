@@ -25,6 +25,8 @@ source = p.add_mutually_exclusive_group()
 source.add_argument('--sd-rootfs-image', default='/sdcard/starryos/rootfs.img')
 source.add_argument('--sd-rootfs-partition', help='direct ext4 source, e.g. /dev/mmcblk0p2')
 p.add_argument('--weston-fbdev', type=Path, help='bundle ARM fbdev module for automatic SD launch')
+p.add_argument('--sd-readcheck', action='store_true',
+               help='read-only SD diagnostic instead of entering the partition shell')
 p.add_argument('--manual-desktop', action='store_true', help='interactive partition shell with managed Weston and power commands')
 p.add_argument('--weston-sd-log', action='store_true',
                help='launch Weston once from p2 and export RAM logs to FAT p1 after exit')
@@ -51,6 +53,9 @@ if a.weston_fbdev:
     module = a.weston_fbdev.read_bytes()
     if not (a.weston_sd_log or a.manual_desktop) or module[:6] != b'\x7fELF\x01\x01' or module[16:20] != b'\x03\x00\x28\x00':
         p.error('--weston-fbdev requires a desktop mode and a little-endian ARM ELF shared object')
+if a.sd_readcheck and (a.sd_rootfs != 'ro' or a.sd_rootfs_partition != '/dev/mmcblk0p2'
+                       or a.weston_sd_log or a.weston_fbdev or a.manual_desktop):
+    p.error('--sd-readcheck requires only the read-only MMC partition 2')
 if a.manual_desktop and (a.weston_sd_log or not a.weston_fbdev or a.sd_rootfs != 'rw' or
                          a.sd_rootfs_partition != '/dev/mmcblk0p2'):
     p.error('manual desktop needs the module, rw partition 2 and no automatic launch')
@@ -92,6 +97,8 @@ def compile_static(name, source):
 compile_static('init', 'terminal.c' if a.interactive else 'init.c')
 if a.manual_desktop:
     compile_static('bench', 'bench.c')
+if a.sd_readcheck:
+    compile_static('readcheck', 'readcheck.c')
 archive = bytearray()
 ino = 0
 def entry(name, mode, data=b''):
@@ -170,7 +177,12 @@ if a.interactive:
             file('etc/'+helper, (src/helper).read_bytes())
     if a.weston_sd_log:
         file('etc/weston-sd-log.sh', (src/'weston-sd-log.sh').read_bytes())
-    if a.sd_rootfs != 'off':
+    if a.sd_readcheck:
+        file('bin/readcheck', (out/'readcheck').read_bytes())
+        file('etc/power.sh', (src/'power.sh').read_bytes())
+        file('root/readcheck.sh', (src/'readcheck.sh').read_bytes())
+        file('etc/terminal-startup.sh', b'/root/readcheck.sh || echo "SD READCHECK FAILED"\n', 0o100644)
+    elif a.sd_rootfs != 'off':
         rootfs_args = shlex.quote(a.sd_rootfs_image)
         if a.sd_rootfs_partition:
             rootfs_args = shlex.quote(a.sd_rootfs_partition) + ' starry-partition'

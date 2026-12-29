@@ -2174,6 +2174,22 @@ fn builder(fs: Arc<SimpleFs>, view: PidView) -> DirMaker {
         SimpleFile::new_regular(fs.clone(), || Ok(render_cpuinfo())),
     );
     if ax_runtime::hal::boot::monitor::available() {
+        // Memory-root boots have no root diskstats row. Report physical
+        // requests separately, once per installed disk, never per partition.
+        root.add(
+            "boot_block_io",
+            SimpleFile::new_regular(fs.clone(), || {
+                let mut out = String::new();
+                for (i, device) in ax_block::block::runtime::BlockRuntime::installed_devices()
+                    .unwrap_or_default().iter().enumerate()
+                {
+                    let stats = device.io_stats();
+                    writeln!(out, "{i} {} {} {} {}", stats.reads, stats.sectors_read,
+                        stats.writes, stats.sectors_written).expect("write to String");
+                }
+                Ok(out)
+            }),
+        );
         root.add(
             "boot_observer",
             SimpleFile::new_regular(fs.clone(), || {
