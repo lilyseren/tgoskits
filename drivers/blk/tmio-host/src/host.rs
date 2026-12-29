@@ -43,6 +43,7 @@ pub struct Request<'a> {
     direction: Option<DataDirection>,
     completed_dma: Option<CompletedDma>,
     command_done: bool,
+    receive: crate::receive::Receive,
     fifo_done: bool,
     data_done: bool,
     done: bool,
@@ -146,7 +147,7 @@ impl Tmio {
     }
     fn validate(transaction: &Transaction<'_>) -> Result<u16, Error> {
         let command = transaction.command;
-        if command.index > 63 || matches!(command.index, 12 | 18 | 25 | 52 | 53) {
+        if command.index > 63 || matches!(command.index, 12 | 25 | 52 | 53) {
             return Err(Error::Unsupported);
         }
         let response = match command.response {
@@ -165,10 +166,21 @@ impl Tmio {
         if command.index == 55 {
             encoded.modify(CommandRegister::AppPrefix::SET);
         }
+        if command.index == 18 {
+            let data = transaction.data.as_ref().ok_or(Error::InvalidArgument)?;
+            if data.direction != DataDirection::Read
+                || command.response != ResponseType::R1
+                || data.block_size.get() != 512
+                || !(2..=crate::MAX_READ_BLOCKS).contains(&data.block_count.get())
+            {
+                return Err(Error::Unsupported);
+            }
+            encoded.modify(CommandRegister::Multi::SET);
+        }
         if let Some(data) = &transaction.data {
             data.validate()?;
             if !matches!(data.direction, DataDirection::Read | DataDirection::Write)
-                || data.block_count.get() != 1
+                || (command.index != 18 && data.block_count.get() != 1)
                 || data.block_size.get() > 512
                 || data.block_size.get() & 1 != 0
             {
@@ -237,17 +249,25 @@ impl SdMmcHost for Tmio {
         self.shared.regs.write(regs::STATUS, 0u32);
         self.shared.pending.store(0, Ordering::Release);
         let direction = transaction.data.as_ref().map(|data| data.direction);
+        // Validation bounds the count to eight sectors. The card protocol owns
+        // address conversion; TMIO issues the stop at the programmed count.
+        let (count, size) = transaction.data.as_ref().map_or((1, 0), |data| {
+            (data.block_count.get() as u16, data.block_size.get())
+        });
         let mut payload = None;
         if let Some(data) = transaction.data {
             self.shared.regs.write(regs::LENGTH, data.block_size.get());
-            self.shared.regs.write(regs::COUNT, 1u16);
+            self.shared.regs.write(regs::COUNT, count);
             payload = Some(match data.buffer {
                 DataBuffer::Read(bytes) => Payload::Read(bytes),
                 DataBuffer::Dma(buffer) => Payload::Owned(buffer.into_cpu_buffer()),
                 DataBuffer::Write(bytes) => Payload::Write(bytes),
             });
         }
-        self.shared.regs.write(regs::STOP, 0u16);
+        self.shared.regs.write(
+            regs::STOP,
+            if count > 1 { regs::STOP_ON_COUNT } else { 0u16 },
+        );
         self.shared
             .regs
             .write(regs::ARG, transaction.command.argument);
@@ -261,6 +281,7 @@ impl SdMmcHost for Tmio {
             direction,
             completed_dma: None,
             command_done: false,
+            receive: crate::receive::Receive::new(count, size),
             fifo_done: false,
             data_done: false,
             done: false,
@@ -311,11 +332,14 @@ impl SdMmcHost for Tmio {
             && !request.fifo_done
             && let Some(payload) = &mut request.payload
         {
-            for pair in payload.bytes().as_chunks_mut::<2>().0 {
+            let Some(range) = request.receive.next_block() else {
+                return Ok(self.finish(request, Err(Error::Controller)));
+            };
+            for pair in payload.bytes()[range].as_chunks_mut::<2>().0 {
                 let value: u16 = self.shared.regs.read(regs::FIFO);
                 pair.copy_from_slice(&value.to_le_bytes());
             }
-            request.fifo_done = true;
+            request.fifo_done = request.receive.remaining == 0;
         }
         if status & regs::TRANSMIT != 0
             && request.direction == Some(DataDirection::Write)
@@ -333,6 +357,9 @@ impl SdMmcHost for Tmio {
         if request.command_done
             && (request.payload.is_none() || request.data_done && request.fifo_done)
         {
+            if request.receive.multi() {
+                self.shared.regs.write(regs::STOP, 0u16);
+            }
             let response = request.response;
             return Ok(self.finish(request, Ok(response)));
         }

@@ -3,6 +3,7 @@ pub const CMD: usize = 0x00;
 pub const PORT: usize = 0x02;
 pub const ARG: usize = 0x04;
 pub const STOP: usize = 0x08;
+pub const STOP_ON_COUNT: u16 = 1 << 8;
 pub const COUNT: usize = 0x0a;
 pub const RESPONSE: usize = 0x0c;
 pub const STATUS: usize = 0x1c;
@@ -33,6 +34,7 @@ tock_registers::register_bitfields![u16,
         AppPrefix OFFSET(6) NUMBITS(1) [],
         Response OFFSET(8) NUMBITS(3) [NoResponse = 3, Short = 4, Busy = 5, Long = 6, NoCrc = 7],
         Data OFFSET(11) NUMBITS(1) [],
-        Read OFFSET(12) NUMBITS(1) []
+        Read OFFSET(12) NUMBITS(1) [],
+        Multi OFFSET(13) NUMBITS(1) []
     ]
 ];

@@ -2,12 +2,14 @@
 #![no_std]
 extern crate alloc;
 mod host;
+mod receive;
 mod regs;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub use host::{BusRequest, Request, Tmio};
 use mmio_api::MmioRaw;
+pub use receive::MAX_READ_BLOCKS;
 pub use sdmmc_host;
 use sdmmc_host::{HostEvent, HostEventKind, SdMmcIrqHandle};
 

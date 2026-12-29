@@ -1,0 +1,7 @@
+/* Read-only validation of counted TMIO transfers. */
+/include/ "old3ds-armv6k.dts"
+/ {
+    mmc@10100000 {
+        nintendo,multi-block-read;
+    };
+};

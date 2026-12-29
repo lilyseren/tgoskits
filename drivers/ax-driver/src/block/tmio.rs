@@ -41,10 +41,17 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
         crate::binding_resolver::dma_coherency_from_fdt(info),
         dma_api::DmaConstraints::new(u32::MAX as u64),
     ));
+    let node = info.node.as_node();
+    let read_only = node.get_property("read-only").is_some();
+    let blocks = if read_only && node.get_property("nintendo,multi-block-read").is_some() {
+        tmio_host::MAX_READ_BLOCKS
+    } else {
+        1
+    };
     let mut config = BlockConfig::dma("tmio-sd", 0, &dma)
-        .with_max_blocks_per_request(1)
-        .with_max_segment_size(512);
-    config.device.read_only = info.node.as_node().get_property("read-only").is_some();
+        .with_max_blocks_per_request(blocks)
+        .with_max_segment_size(512 * blocks as usize);
+    config.device.read_only = read_only;
     let host = tmio_host::Tmio::new(registers, frequency, dma, now_ms)
         .map_err(|error| OnProbeError::other(format!("TMIO host: {error:?}")))?;
     let parts = host.into_parts();
@@ -54,6 +61,8 @@ fn probe(probe: ProbeFdt<'_>) -> Result<(), OnProbeError> {
     let device =
         BlockDevice::new_initializing(card, parts.irq, config, CardInitPreference::SdFirst);
     let irq = probe.register_block(device)?;
-    log::info!("TMIO SD registered, one-block PIO, irq={irq:?}; card initialization pending");
+    log::info!(
+        "TMIO SD registered, PIO max_blocks={blocks}, irq={irq:?}; card initialization pending"
+    );
     Ok(())
 }
