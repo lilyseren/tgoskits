@@ -83,6 +83,42 @@ mod backend {
         }
     }
 
+    /// Last eight IRQ entry samples. The single ARM CPU writes under local
+    /// IRQ exclusion. Publish a sequence last, so a partial slot is detectable.
+    pub fn irq_sample(pc: u32, sp: u32, user: bool) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 {
+            return;
+        }
+        if read(base, 2) != 0 {
+            write(base, 33, pc);
+            return;
+        }
+        let seq = read(base, 32).wrapping_add(1).max(1);
+        let slot = 192 + (seq as usize & 7) * 4;
+        write(base, slot, 0);
+        write(base, slot + 1, pc);
+        write(base, slot + 2, sp);
+        write(base, slot + 3, u32::from(user) << 15);
+        ax_cpu::barrier::data_sync_system();
+        write(base, slot, seq);
+        ax_cpu::barrier::data_sync_system();
+        write(base, 32, seq);
+    }
+
+    /// Each phase is a single aligned word update before IRQ-return scheduling.
+    pub fn irq_progress(bits: u32) {
+        let base = BASE.load(Ordering::Acquire);
+        if base == 0 || read(base, 2) != 0 {
+            return;
+        }
+        let seq = read(base, 32);
+        if seq != 0 {
+            let flags = 192 + (seq as usize & 7) * 4 + 3;
+            write(base, flags, read(base, flags) | bits);
+        }
+    }
+
     fn update(live: Option<usize>, f: impl FnOnce(usize, u32)) {
         let base = BASE.load(Ordering::Acquire);
         if base == 0 {
@@ -193,6 +229,6 @@ pub(crate) fn initialize() {
     backend::initialize();
 }
 
-#[cfg(target_arch = "arm")]
-pub use backend::publish_bottom_scanout;
 pub use backend::{available, clock_event, heartbeat, observer_status, stage, switched};
+#[cfg(target_arch = "arm")]
+pub use backend::{irq_progress, irq_sample, publish_bottom_scanout};

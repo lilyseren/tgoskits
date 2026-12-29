@@ -1,7 +1,7 @@
 /* Independent board observer, not an ARM9 kernel. No allocation or SD access. */
 #include <stdint.h>
 
-#define WORDS 192u
+#define WORDS 224u
 #define SHARED ((volatile uint32_t *)0x23ef1000u)
 #define MAILBOX ((volatile uint32_t *)0x23ef0000u)
 #define TICKS_PER_SECOND (67027964u / 1024u)
@@ -130,7 +130,7 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V42 LIVE / HEX");
+    text(0,0,"ARM9 V43 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
@@ -141,9 +141,20 @@ static void live_boot(void) {
     text(14,0,"PHOTO IF STUCK");
     drain(); SHARED[27]++;
 }
+/* Sample independently of ARM11 progress. Eleven two-second intervals
+ * span the watchdog window. Each row is approximate, not a transaction. */
+struct sample { uint32_t stamp, beat, timer, switches; };
+static struct sample history[16];
+static unsigned cursor, count;
+static void observe(uint32_t stamp) {
+    if (count && stamp-history[(cursor+15)&15].stamp < 2*TICKS_PER_SECOND) return;
+    history[cursor]=(struct sample){stamp,SHARED[6],SHARED[7],SHARED[8]};
+    cursor=(cursor+1)&15;
+    if (count<12) ++count;
+}
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V42 FROZEN LOG");
+    text(0,0,"ARM9 V43 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -155,10 +166,29 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
         field(13,"A9 LIVE",SHARED[22]); text(13,17,"H"); hex(13,18,SHARED[29]);
         field(14,"IRQ LIVE",SHARED[30]); text(14,17,"S"); hex(14,18,SHARED[31]);
+    } else if (page==1) {
+        text(1,0,"1 IRQ HISTORY NEWEST FIRST");
+        text(2,0,"PC       SP       FLAGS");
+        for (unsigned i=0;i<8 && i<frozen[32];++i) {
+            uint32_t seq=frozen[32]-i, slot=192+(seq&7)*4;
+            if (frozen[slot]!=seq) { text(3+i,0,"INCOMPLETE"); continue; }
+            hex(3+i,0,frozen[slot+1]); hex(3+i,9,frozen[slot+2]); hex(3+i,18,frozen[slot+3]);
+        }
+        field(11,"IRQ SEQ",frozen[32]);
+        field(12,"LIVE PC",SHARED[33]);
+        field(13,"REASON",frozen[21]);
+        text(14,0,"RIGHT FOR TIMELINE");
+    } else if (page==2) {
+        text(1,0,"2 EVERY 2S NEWEST FIRST");
+        text(2,0,"BEAT     TIMER    SWITCH");
+        for (unsigned i=0;i<count;++i) {
+            struct sample h=history[(cursor+15-i)&15];
+            hex(i+3,0,h.beat); hex(i+3,9,h.timer); hex(i+3,18,h.switches);
+        }
     } else {
         field(1,"PAGE",page);
         for (unsigned item=0;item<4;++item) {
-            unsigned back=(page-1)*4+item, row=2+item*3;
+            unsigned back=(page-3)*4+item, row=2+item*3;
             uint32_t seq=frozen[4]-back;
             unsigned slot=64+(seq&31)*4;
             if (frozen[4]<=back || frozen[slot]!=seq) { text(row,0,"EMPTY OR INCOMPLETE"); continue; }
@@ -241,12 +271,15 @@ void boot_monitor_arm9_run(void) {
             live_boot(); live_stamp=stamp; live_poll=polls;
         }
         if (!reason) {
+            observe(stamp);
             reason=(unsigned)monitor_watch(&watch,stamp,SHARED[6],SHARED[4],SHARED[7],buttons);
             if (reason) { irq_live=SHARED[7]!=watch.irq_at_change;capture();draw(0,reason,irq_live);redraw=stamp; }
         } else {
             unsigned old=page;
-            if ((buttons&0x10) && !(previous_keys&0x10)) page=page==8 ? 0 : page+1;
-            if ((buttons&0x20) && !(previous_keys&0x20)) page=page==0 ? 8 : page-1;
+            unsigned entries=frozen[4]>32 ? 32 : frozen[4];
+            unsigned last=2+(entries+3)/4;
+            if ((buttons&0x10) && !(previous_keys&0x10)) page=page==last ? 0 : page+1;
+            if ((buttons&0x20) && !(previous_keys&0x20)) page=page==0 ? last : page-1;
             if (moved || page!=old || (uint32_t)(stamp-redraw)>TICKS_PER_SECOND ||
                 (uint32_t)(polls-frozen[22])%128u==0) {
                 draw(page,reason,irq_live);redraw=stamp;

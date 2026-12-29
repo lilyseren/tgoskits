@@ -473,6 +473,8 @@ pub(crate) fn next_periodic_deadline(
 }
 pub(crate) fn timer_irq_handler(ctx: ax_hal::irq::IrqContext) -> ax_hal::irq::IrqReturn {
     debug_assert!(!ax_cpu::interrupt::irqs_enabled());
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_progress(1);
     let tick_mode = match ctx.origin {
         ax_hal::irq::IrqOrigin::Kernel => ax_task::runtime::service::SchedulerTickMode::System,
         ax_hal::irq::IrqOrigin::User => ax_task::runtime::service::SchedulerTickMode::User,
@@ -507,6 +509,8 @@ pub(crate) fn timer_irq_handler(ctx: ax_hal::irq::IrqContext) -> ax_hal::irq::Ir
         periodic_tick_ns,
         firing.scheduler_deadline_elapsed(),
     );
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_progress(2);
     let outcome = crate::thread::on_clock_event(now, scheduler_event);
     if let Some(tick_ns) = periodic_tick_ns {
         if COUNT_PERIODIC_TICKS {
@@ -518,7 +522,13 @@ pub(crate) fn timer_irq_handler(ctx: ax_hal::irq::IrqContext) -> ax_hal::irq::Ir
             tick_ns.get(),
         );
     }
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_progress(
+        4 | (u32::from(outcome.slice_expired()) << 3) | (u32::from(outcome.expired() != 0) << 4),
+    );
     firing.finish(outcome);
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_progress(0x20);
     ax_hal::irq::IrqReturn::Handled
 }
 

@@ -157,8 +157,16 @@ fn handle_trap_irq(
     with_irq_entry(
         || prepare_irq_context(TrapVector(vector)),
         || {
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            {
+                let (pc, sp) = context.map_or((0, 0), |c| (c.pc as u32, c.sp as u32));
+                crate::boot::monitor::irq_sample(pc, sp, matches!(origin, IrqOrigin::User));
+            }
             let _snapshot = Snapshot(replace_interrupted_context(context));
-            handle(TrapVector(vector), origin).is_some()
+            let handled = handle(TrapVector(vector), origin).is_some();
+            #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            crate::boot::monitor::irq_progress(0x40);
+            handled
         },
     )
 }

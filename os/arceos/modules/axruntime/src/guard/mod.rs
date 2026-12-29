@@ -296,6 +296,18 @@ fn exit_lock_preempt(origin: PreemptExitOrigin, token: cpu_local::PreemptionToke
         !irq_return || !ax_cpu::interrupt::irqs_enabled(),
         "IRQ-return preemption exit requires hardware IRQs disabled"
     );
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    if irq_return && ax_hal::boot::monitor::available() {
+        with_current_cpu_pin(|pin| {
+            if let Ok(snapshot) = cpu_local::preemption_snapshot(pin) {
+                ax_hal::boot::monitor::irq_progress(
+                    (snapshot.depth().min(0xffff) << 16)
+                        | (u32::from(snapshot.is_pending()) << 7)
+                        | 0x200,
+                );
+            }
+        });
+    }
     let cpu_local::PreemptionExit::Pending(pending) = cpu_local::finish_preemption(token) else {
         return;
     };
@@ -309,6 +321,10 @@ fn exit_lock_preempt(origin: PreemptExitOrigin, token: cpu_local::PreemptionToke
     }
 
     let must_schedule = claim_preempt_exit_scheduler(origin, irqs_were_enabled);
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    if irq_return {
+        ax_hal::boot::monitor::irq_progress(0x400 | (u32::from(must_schedule) << 8));
+    }
 
     // A pending final exit retains depth one until either a CPU-local scheduler
     // baton or a later safe point owns the observation. Releasing it never
