@@ -208,10 +208,18 @@ pub(super) fn frequency() -> usize {
 pub(super) fn irq() -> IrqId {
     IrqId::new(clock().irq)
 }
+// Read-only snapshot of the private timer and free-running clocksource.
+// Never read interrupt acknowledge registers, alter deadlines or poll here.
+pub(super) fn sample(op: u32) {
+    if matches!(clock().kind, TimerKind::Mpcore) {
+        crate::boot_monitor::timer_sample(op, || [read(0), read(4), read(8), read(12), read(0x24)]);
+    }
+}
 pub(super) fn cancel() {
     let irq = read(event_offset() + 8) & irq_mask();
     write(event_offset() + 8, irq);
     ack();
+    sample(1);
 }
 pub(super) fn ack() {
     write(event_offset() + 0xc, 1);
@@ -243,6 +251,7 @@ pub(super) fn deadline(deadline: u64) {
         TimerKind::Mpcore => 1,
     };
     write(event + 8, oneshot | irq);
+    sample(2);
 }
 
 pub(super) fn mmio_base() -> usize {

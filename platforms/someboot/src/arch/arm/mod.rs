@@ -19,6 +19,12 @@ pub struct Arch;
 pub fn clock_event_device_paddr() -> usize {
     Arch::virt_to_phys(clock::mmio_base() as *const u8)
 }
+/// Record the last controller state observed before IRQ return.
+pub fn sample_return_timer() {
+    if crate::boot_monitor::available() {
+        clock::sample(4);
+    }
+}
 pub(crate) fn clock_ticks64() -> u64 {
     clock::ticks()
 }
@@ -210,6 +216,7 @@ impl SystimerArch for Arch {
     fn systimer_resume_oneshot(deadline_ticks: u64) {
         clock::deadline(deadline_ticks);
         clock::mask(true);
+        clock::sample(3);
     }
     fn systimer_ack() {
         clock::ack();

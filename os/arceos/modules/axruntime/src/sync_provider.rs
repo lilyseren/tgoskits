@@ -25,12 +25,18 @@ unsafe fn context_preempt_exit(state: usize) {
 }
 
 unsafe fn context_preempt_exit_irq_return(state: usize) {
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    let ticket = ax_hal::boot::monitor::irq_ticket();
     if state != 0 {
         let token = unsafe { cpu_local::PreemptionToken::from_raw(state) }
             .expect("an IRQ-return guard must retain its preemption owner");
         crate::guard::exit_preempt_from_irq_return(token);
     }
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_return_step(ticket, 0x800);
     crate::clock_event_runtime::finish_deferred_rearm();
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    ax_hal::boot::monitor::irq_return_step(ticket, 0x1000);
 }
 
 fn context_irq_save_and_disable() -> usize {

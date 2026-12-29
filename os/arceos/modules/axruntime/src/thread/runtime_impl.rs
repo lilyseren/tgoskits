@@ -450,7 +450,11 @@ impl_task_runtime! {
             #[cfg(feature = "fault-injection")]
             assert!(!injected_probe || !super::creation_probe::idle_probe_pending(),
                 "idle must recheck pending owner probe before WFI");
+#[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::idle_wait(true);
             ax_cpu::interrupt::wait_for_irqs_disabled();
+#[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+            ax_hal::boot::monitor::idle_wait(false);
 
             // A non-scheduling interrupt may leave the CPU in the idle loop,
             // in which case the tick stays stopped just as in Linux do_idle().

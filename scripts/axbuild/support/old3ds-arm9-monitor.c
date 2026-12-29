@@ -130,7 +130,7 @@ static void clear_bottom(void) {
 }
 static void live_boot(void) {
     clear_bottom();
-    text(0,0,"ARM9 V43 LIVE / HEX");
+    text(0,0,"ARM9 V44 LIVE / HEX");
     field(2,"POLLS",SHARED[22]); field(3,"A9 TICKS",SHARED[23]);
     field(4,"KEYS",SHARED[24]); field(5,"STAGE",SHARED[5]);
     field(6,"BEAT",SHARED[6]); field(7,"IRQ",SHARED[7]);
@@ -154,7 +154,7 @@ static void observe(uint32_t stamp) {
 }
 static void draw(unsigned page, unsigned reason, int irq_live) {
     clear_bottom();
-    text(0,0,"ARM9 V43 FROZEN LOG");
+    text(0,0,"ARM9 V44 FROZEN LOG");
     if (page == 0) {
         text(1,0,reason==1 ? "MANUAL CAPTURE" : reason==2 ? "HEARTBEAT STALL" : "EARLY BOOT STALL");
         text(2,0,partial ? "PARTIAL HEADER" : "COMMITTED HEADER");
@@ -164,10 +164,25 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         pair(9,"IRQ",frozen[14],frozen[13]); field(10,"CPSR OLD",frozen[15]);
         field(11,"A9 TIMER",frozen[23]);
         text(12,0,reason==1 ? "A11 NOT FORCED TO HALT" : irq_live ? "TIMER STILL ADVANCED" : "TIMER DID NOT ADVANCE");
-        field(13,"A9 LIVE",SHARED[22]); text(13,17,"H"); hex(13,18,SHARED[29]);
-        field(14,"IRQ LIVE",SHARED[30]); text(14,17,"S"); hex(14,18,SHARED[31]);
+        text(13,0,"A9"); hex(13,4,SHARED[22]); text(13,13,"BEAT"); hex(13,18,SHARED[29]);
+        text(14,0,"TMR"); hex(14,4,SHARED[30]); text(14,13,"SW"); hex(14,18,SHARED[31]);
     } else if (page==1) {
-        text(1,0,"1 IRQ HISTORY NEWEST FIRST");
+        static const char *const labels[]={
+            "GEN","IRQ SEQ","OP","LOAD","COUNT","CTRL","STATUS","SOURCE"
+        };
+        text(1,0,"1 TIMER  PROGRAM  RETURN");
+        for (unsigned i=0;i<8;i++) {
+            text(i+2,0,labels[i]);
+            hex(i+2,9,frozen[36+i]);
+            hex(i+2,18,frozen[44+i]);
+        }
+        text(10,0,"WFI      ENTER    LEAVE");
+        text(11,0,"COUNT");hex(11,9,frozen[52]);hex(11,18,frozen[54]);
+        text(12,0,"IRQ SEQ");hex(12,9,frozen[53]);hex(12,18,frozen[55]);
+        field(13,"LAST IRQ",frozen[32]);
+        text(14,0,"RIGHT FOR IRQ HISTORY");
+    } else if (page==2) {
+        text(1,0,"2 IRQ HISTORY NEWEST FIRST");
         text(2,0,"PC       SP       FLAGS");
         for (unsigned i=0;i<8 && i<frozen[32];++i) {
             uint32_t seq=frozen[32]-i, slot=192+(seq&7)*4;
@@ -178,8 +193,8 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
         field(12,"LIVE PC",SHARED[33]);
         field(13,"REASON",frozen[21]);
         text(14,0,"RIGHT FOR TIMELINE");
-    } else if (page==2) {
-        text(1,0,"2 EVERY 2S NEWEST FIRST");
+    } else if (page==3) {
+        text(1,0,"3 EVERY 2S NEWEST FIRST");
         text(2,0,"BEAT     TIMER    SWITCH");
         for (unsigned i=0;i<count;++i) {
             struct sample h=history[(cursor+15-i)&15];
@@ -188,7 +203,7 @@ static void draw(unsigned page, unsigned reason, int irq_live) {
     } else {
         field(1,"PAGE",page);
         for (unsigned item=0;item<4;++item) {
-            unsigned back=(page-3)*4+item, row=2+item*3;
+            unsigned back=(page-4)*4+item, row=2+item*3;
             uint32_t seq=frozen[4]-back;
             unsigned slot=64+(seq&31)*4;
             if (frozen[4]<=back || frozen[slot]!=seq) { text(row,0,"EMPTY OR INCOMPLETE"); continue; }
@@ -277,7 +292,7 @@ void boot_monitor_arm9_run(void) {
         } else {
             unsigned old=page;
             unsigned entries=frozen[4]>32 ? 32 : frozen[4];
-            unsigned last=2+(entries+3)/4;
+            unsigned last=3+(entries+3)/4;
             if ((buttons&0x10) && !(previous_keys&0x10)) page=page==last ? 0 : page+1;
             if ((buttons&0x20) && !(previous_keys&0x20)) page=page==0 ? last : page-1;
             if (moved || page!=old || (uint32_t)(stamp-redraw)>TICKS_PER_SECOND ||
