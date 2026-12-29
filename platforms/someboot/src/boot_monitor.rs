@@ -134,6 +134,23 @@ mod backend {
         }
     }
 
+    /// Publish the raw trap before IRQ context preparation and controller dispatch.
+    pub fn trap_entry(pc: u32) {
+        let base = BASE.load(Ordering::Acquire);
+        if base != 0 && read(base, 2) == 0 {
+            write(base, 56, pc);
+            write(base, 57, read(base, 32).wrapping_add(1));
+        }
+    }
+
+    /// Record the runtime call site under the clock event transaction's IRQ guard.
+    pub fn timer_origin(line: u32) {
+        let base = BASE.load(Ordering::Acquire);
+        if base != 0 && read(base, 2) == 0 {
+            write(base, 58, line);
+        }
+    }
+
     /// Two independent timer snapshots. Word zero of each record is an
     /// odd/even generation; an odd generation indicates an interrupted write.
     pub(crate) fn timer_sample(op: u32, registers: impl FnOnce() -> [u32; 5]) {
@@ -146,6 +163,10 @@ mod backend {
         write(base, slot, generation.wrapping_add(1));
         write(base, slot + 1, read(base, 32));
         write(base, slot + 2, op);
+        if op != 4 {
+            write(base, 59, read(base, 58));
+            write(base, 58, 0);
+        }
         for (i, value) in registers().into_iter().enumerate() {
             write(base, slot + 3 + i, value);
         }
@@ -279,4 +300,5 @@ pub use backend::{available, clock_event, heartbeat, observer_status, stage, swi
 #[cfg(target_arch = "arm")]
 pub use backend::{
     idle_wait, irq_progress, irq_return_step, irq_sample, irq_ticket, publish_bottom_scanout,
+    timer_origin, trap_entry,
 };

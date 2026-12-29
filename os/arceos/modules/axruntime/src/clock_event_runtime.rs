@@ -95,7 +95,12 @@ fn with_local_clock_event_mut_pinned<R>(
         })
     }
 }
+#[track_caller]
 fn apply_clock_event_action(action: crate::clock_event::ClockEventAction) {
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    if !matches!(action, crate::clock_event::ClockEventAction::None) {
+        ax_hal::boot::monitor::timer_origin(core::panic::Location::caller().line());
+    }
     match action {
         crate::clock_event::ClockEventAction::None => {}
         crate::clock_event::ClockEventAction::Stop => ax_hal::time::cancel_oneshot_timer(),
@@ -116,7 +121,7 @@ pub(crate) fn take_current_clock_event_offline() {
                 with_local_clock_event_mut(crate::clock_event::LocalClockEvent::take_offline),
             )
         },
-        apply_clock_event_action,
+        |action| apply_clock_event_action(action),
     );
 }
 fn run_clock_event_transaction<R, Action, Guard>(
@@ -149,7 +154,7 @@ fn commit_local_clock_event<R>(
     run_clock_event_transaction(
         crate::task::sync::IrqSaveGuard::new,
         || with_local_clock_event_mut(operation),
-        apply_clock_event_action,
+        |action| apply_clock_event_action(action),
     )
 }
 pub(crate) fn enable_irqs_after_scheduler_online(_online: crate::thread::PublishedCpuOnline) {
@@ -424,7 +429,7 @@ pub(crate) fn init_timer() {
             let action = with_local_clock_event_mut(|clockevent| clockevent.online(periodic));
             ((), action)
         },
-        apply_clock_event_action,
+        |action| apply_clock_event_action(action),
     );
 }
 pub(crate) fn initial_periodic_deadline(

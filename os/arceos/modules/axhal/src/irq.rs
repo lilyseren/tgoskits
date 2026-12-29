@@ -155,6 +155,8 @@ fn handle_trap_irq(
         TrapOrigin::User => IrqOrigin::User,
     };
     #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
+    crate::boot::monitor::trap_entry(context.map_or(0, |c| c.pc as u32));
+    #[cfg(all(target_arch = "arm", not(any(test, feature = "host-test"))))]
     let ticket = core::cell::Cell::new(0);
     let result = with_irq_entry(
         || prepare_irq_context(TrapVector(vector)),
