@@ -46,19 +46,25 @@ static int transfer(int fd, int writing, unsigned bytes, unsigned chunk) {
     return 0;
 }
 
-static void raw_read(void) {
-    int fd = open("/dev/mmcblk0p2", O_RDONLY);
+// PhysicalBlock deliberately rejects direct byte reads. Use real library files
+// outside the Bash dependency set. The first pass is not guaranteed cold.
+static void library_read(const char *path, unsigned chunk) {
+    const unsigned bytes = 384 * 1024;
+    int fd = open(path, O_RDONLY);
     if (fd < 0) {
-        printf("raw unavailable errno=%d\n", errno);
+        printf("library unavailable path=%s errno=%d\n", path, errno);
         return;
     }
-    for (int i = 0; i < 2; i++) {
+    printf("library=%s chunk=%u\n", path, chunk);
+    for (int pass = 0; pass < 2; pass++) {
         uint64_t t = now();
-        if (lseek(fd, 0, SEEK_SET) < 0 || transfer(fd, 0, MIB, i ? CHUNK : 4096)) {
-            printf("raw incomplete errno=%d\n", errno);
+        if (lseek(fd, 0, SEEK_SET) < 0 || transfer(fd, 0, bytes, chunk)) {
+            printf("library incomplete errno=%d\n", errno);
             break;
         }
-        report(i ? "raw_64k_bytes" : "raw_4k_bytes", MIB, t);
+        report(pass ? "library_repeat_bytes" : "library_first_bytes", bytes, t);
+        if (!pass) memcpy(a, b, bytes);
+        else if (memcmp(a, b, bytes)) { puts("library mismatch"); exit(1); }
     }
     close(fd);
 }
@@ -164,6 +170,16 @@ static void files(const char *dir, const char *label) {
     if (munmap((void *)map, MIB)) fail("file munmap");
     close(fd);
     if (unlink("big")) fail("unlink");
+    // Same filesystem and same fd policy as the MiB test. Separate fixed
+    // transaction cost from work that grows with the number of sectors.
+    for (unsigned size = 4096; size <= CHUNK; size *= 16) {
+        fd = open("big", O_CREAT | O_EXCL | O_RDWR, 0600);
+        if (fd < 0 || transfer(fd, 1, size, size)) fail("sync sample write");
+        t = now();
+        if (fsync(fd)) fail("sync sample");
+        report("sync_sample_bytes", size, t);
+        if (close(fd) || unlink("big")) fail("sync sample cleanup");
+    }
     char name[32];
     t = now();
     for (int i = 0; i < SMALL; i++) {
@@ -227,7 +243,13 @@ int main(int argc, char **argv) {
     if (chdir(argv[2])) fail("ram cwd");
     launch(argv[6], "exec_glibc_explicit_ram", "./bash", argv[2]);
     if (chdir("/")) fail("root cwd");
-    raw_read();
+    if (!strcmp(argv[1], "bootstrap")) {
+        library_read("/mnt/rootfs/usr/lib/libcairo.so.2", 4096);
+        library_read("/mnt/rootfs/usr/lib/libfreetype.so.6", CHUNK);
+    } else {
+        library_read("/usr/lib/libcairo.so.2", 4096);
+        library_read("/usr/lib/libfreetype.so.6", CHUNK);
+    }
     files(argv[2], "tmp");
     files(argv[3], "ext4");
     puts("phase_complete");

@@ -37,7 +37,7 @@ echo 'Benchmark running. Leave the SD card inserted.'
 set +e
 (
     set -e
-    echo 'ARM32 bench v1, monotonic microseconds, buffered files'
+    echo 'ARM32 bench v2, monotonic microseconds, buffered files'
     cat /proc/meminfo
     echo 'Testing bootstrap...' >&3
     cp /bin/bash "$ram/native"
