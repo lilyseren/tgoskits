@@ -13,6 +13,15 @@
 
 English | [中文](README_CN.md)
 
+> [!NOTE]
+> **Old 3DS (ARMv6K / ARM32) Experimental Fork** (`old3ds-armv6k` branch)
+>
+> This fork adds **ARM32 (ARMv6K)** architecture support to the upstream TGOSKits / StarryOS kernel, using **Nintendo Old 3DS** as the first board target (reusing the original kernel and scheduler rather than forking a separate OS). All port code and commits in this fork are **100% AI-authored with zero manual coding** (developed collaboratively by Codex and Gemini).
+>
+> - **Progress**: Boots original StarryOS via Luma3DS FIRM on real Old 3DS hardware; mounts a dedicated SD `ext4` rootfs partition; runs BusyBox/Bash, PTY terminal with touch keyboard, and launches **Weston 16 (fbdev)** desktop; passes ARM32 / AArch64 / RISC-V 64 build & QEMU regression checks.
+> - **Working Drivers**: ARM11 MPCore (MMU/Cache/TLB/VFPv2/Timer/IRQ), dual-screen native framebuffer (`fbdev`), touchscreen (with calibration) & Circle Pad input, TMIO SD/MMC storage (FAT32 + ext4), ARM9 observer & MCU power requests.
+> - **Known Issues / WIP**: Weston first-frame startup is still slow (~85 s on real hardware; kernel-side bottleneck investigation in progress); cross-architecture compatibility cleanup is ongoing before upstreaming.
+
 ## 1. Introduction
 
 TGOSKits is an integrated repository for operating system and virtualization development. It brings together ArceOS, StarryOS, Axvisor, shared components, platform crates, and driver infrastructure in one workspace. A unified `cargo xtask` entry point is used for build, run, debug, and test workflows, making the repository suitable for component development, cross-system integration, and system-level validation.
