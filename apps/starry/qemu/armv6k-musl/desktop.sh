@@ -17,13 +17,33 @@ sample() {
     fi
     printf '%s %s %s\n' "$stamp" "$1" "$counters"
 }
+# Keep the block rows unchanged. CPU ticks cover currently visible tasks
+# only and may fall when a process exits. Faults are system-wide.
+profile() {
+    sample "$1"
+    free_pages=NA faults=NA user_ticks=NA sys_ticks=NA
+    if [ -r /proc/vmstat ]; then
+        while read -r field value rest; do
+            case "$field" in
+                nr_free_pages) free_pages=$value ;;
+                pgfault) faults=$value ;;
+            esac
+        done < /proc/vmstat || :
+    fi
+    if [ -r /proc/stat ]; then
+        read -r tag user_ticks nice sys_ticks rest < /proc/stat ||
+            { user_ticks=NA; sys_ticks=NA; }
+    fi
+    printf '%s vm pgfault=%s free_pages=%s user=%s sys=%s\n' \
+        "$stamp" "$faults" "$free_pages" "$user_ticks" "$sys_ticks"
+}
 export XDG_RUNTIME_DIR=/tmp/weston-runtime XDG_CACHE_HOME=/tmp/starry-cache
 export WESTON_MODULE_MAP=fbdev-backend.so=$tools/fbdev-backend.so STARRY_DEFER_CONSOLE=1
 mkdir -p "$logs" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME/fontconfig"
 chmod 700 "$XDG_RUNTIME_DIR"
 mkdir "$tools/running" || { echo 'Weston launch already active.' >&2; exit 1; }
 trace=$tools/running/timeline
-sample launch > "$trace"
+profile launch > "$trace"
 child=
 reader=
 ticker=
@@ -68,11 +88,13 @@ reader=$!
     while [ "$i" -lt 90 ]; do
         sleep 2
         i=$((i+1))
-        if [ "$(cat "$bind")" != 1 ]; then
-            sample console_released >> "$trace"
+        state=
+        read -r state < "$bind" || :
+        if [ "$state" = 0 ]; then
+            profile console_released >> "$trace"
             break
         fi
-        sample waiting >> "$trace"
+        profile waiting >> "$trace"
         if [ "$((i % 5))" = 0 ]; then
             printf 'Waiting for first frame. Uptime: '
             cat /proc/uptime
@@ -80,7 +102,7 @@ reader=$!
     done
 ) &
 ticker=$!
-sample exec >> "$trace"
+profile exec >> "$trace"
 exec 3<&0
 /usr/bin/weston --backend=fbdev --renderer=pixman --config="$tools/weston.ini" \
     --log="$logs/weston.log" "$@" <&3 3<&- >"$logs/weston-clients.log" 2>&1 &
@@ -97,7 +119,7 @@ if [ -n "$ticker" ]; then
     wait "$ticker" 2>/dev/null || :
     ticker=
 fi
-sample exited >> "$trace"
+profile exited >> "$trace"
 cat "$trace" >> "$logs/startup.txt"
 cleanup
 echo "Weston exit $rc. Saving logs."
@@ -134,7 +156,9 @@ for name in weston.log weston-clients.log startup.txt; do
         fsync "$logs/startup.txt"
     fi
     cp "$logs/$name" "$dir/$name"
+    sample "$name.copied" >> "$tools/export-times"
     fsync "$dir/$name"
+    sample "$name.synced" >> "$tools/export-times"
     cmp "$logs/$name" "$dir/$name"
 done
 progress unmount_fat
