@@ -18,7 +18,6 @@ case "$policy" in
             export STARRY_START_READS="$reads" STARRY_START_SECTORS="$sectors"
         fi
         mkdir -p /sdcard
-        printf 'Direct ext4 rootfs: %s (checking identity)\n' "$source"
         ;;
     manual)
         case "$source" in
@@ -27,9 +26,7 @@ case "$policy" in
         ;;
     *) echo "Unknown rootfs policy: $policy" >&2; exit 1 ;;
 esac
-initial=$mode
-if [ "$policy" = starry-partition ]; then initial=ro; fi
-/root/mount-rootfs.sh "$source" "$initial"
+/root/mount-rootfs.sh "$source" "$mode"
 if [ "$policy" = starry-partition ]; then
     # Reject an unrelated partition before starting programs from it.
     if ! grep -qx 'ID=starryos' /mnt/rootfs/etc/os-release ||
@@ -37,10 +34,6 @@ if [ "$policy" = starry-partition ]; then
         echo "Unexpected rootfs on $source; refusing chroot." >&2
         umount /mnt/rootfs
         exit 1
-    fi
-    if [ "$mode" = rw ]; then
-        umount /mnt/rootfs
-        /root/mount-rootfs.sh "$source" rw
     fi
     read -r STARRY_MOUNT_DONE unused < /proc/uptime || STARRY_MOUNT_DONE=unknown
     export STARRY_MOUNT_DONE STARRY_PARTITION_READY=1
