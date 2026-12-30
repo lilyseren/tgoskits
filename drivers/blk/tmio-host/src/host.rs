@@ -249,7 +249,7 @@ impl SdMmcHost for Tmio {
         self.shared.regs.write(regs::STATUS, 0u32);
         self.shared.pending.store(0, Ordering::Release);
         let direction = transaction.data.as_ref().map(|data| data.direction);
-        // Validation bounds the count to eight sectors. The card protocol owns
+        // Validation bounds the count to MAX_READ_BLOCKS sectors. The card protocol owns
         // address conversion; TMIO issues the stop at the programmed count.
         let (count, size) = transaction.data.as_ref().map_or((1, 0), |data| {
             (data.block_count.get() as u16, data.block_size.get())
@@ -332,14 +332,25 @@ impl SdMmcHost for Tmio {
             && !request.fifo_done
             && let Some(payload) = &mut request.payload
         {
-            let Some(range) = request.receive.next_block() else {
-                return Ok(self.finish(request, Err(Error::Controller)));
-            };
-            for pair in payload.bytes()[range].as_chunks_mut::<2>().0 {
-                let value: u16 = self.shared.regs.read(regs::FIFO);
-                pair.copy_from_slice(&value.to_le_bytes());
+            loop {
+                let Some(range) = request.receive.next_block() else {
+                    return Ok(self.finish(request, Err(Error::Controller)));
+                };
+                for pair in payload.bytes()[range].as_chunks_mut::<2>().0 {
+                    let value: u16 = self.shared.regs.read(regs::FIFO);
+                    pair.copy_from_slice(&value.to_le_bytes());
+                }
+                request.fifo_done = request.receive.remaining == 0;
+                if request.fifo_done {
+                    break;
+                }
+                let live: u32 = self.shared.regs.read(regs::STATUS);
+                if live & (regs::ERRORS | regs::REMOVE) != 0 || live & regs::RECEIVE == 0 {
+                    break;
+                }
+                // Acknowledge the already-ready block before draining it from FIFO.
+                self.shared.regs.write(regs::STATUS, !regs::RECEIVE);
             }
-            request.fifo_done = request.receive.remaining == 0;
         }
         if status & regs::TRANSMIT != 0
             && request.direction == Some(DataDirection::Write)
