@@ -78,10 +78,10 @@ impl TlbGather {
     }
 
     fn finish(self) -> Result<(), (Self, TlbShootdownError)> {
-        // Fresh mappings need descriptor publication even when there is no
-        // stale translation to invalidate. ARM's uncached hardware walker
-        // cannot observe PTE stores still dirty in a write-back data cache.
-        ax_cpu::barrier::synchronize_page_table_writes();
+        // Even an empty gather can follow new mapping installs.
+        if ax_cpu::barrier::NEEDS_FRESH_MAPPING_PUBLICATION {
+            ax_cpu::barrier::synchronize_page_table_writes();
+        }
         complete_tlb_gather_with(
             self,
             ax_hal::cache::flush_tlb_range_all_cpus,

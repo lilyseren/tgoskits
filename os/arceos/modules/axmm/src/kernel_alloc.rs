@@ -192,11 +192,11 @@ impl KernelVirtualAllocation {
             ))?;
             install_kernel_virtual_page(usable_start + index * PAGE_SIZE_4K, frame, layout.flags)?;
         }
-        // Unlike ordinary address-space updates, these fresh mappings bypass
-        // TlbGather. Publish the entire batch before the caller can use it:
-        // a new task may push its first frame on this stack immediately, and
-        // a non-coherent page-table walker cannot see dirty descriptors.
-        ax_cpu::barrier::synchronize_page_table_writes();
+        // Fresh mappings bypass TlbGather. A new task can push its first
+        // frame immediately, before any context switch publishes the tables.
+        if ax_cpu::barrier::NEEDS_FRESH_MAPPING_PUBLICATION {
+            ax_cpu::barrier::synchronize_page_table_writes();
+        }
         Ok(token)
     }
 
