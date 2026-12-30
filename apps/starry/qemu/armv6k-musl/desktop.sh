@@ -155,7 +155,11 @@ for name in weston.log weston-clients.log startup.txt; do
         cat "$tools/export-times" >> "$logs/startup.txt"
         fsync "$logs/startup.txt"
     fi
-    cp "$logs/$name" "$dir/$name"
+    # O_TRUNC frees the entire FAT chain before the first write. Reuse
+    # existing clusters and trim any stale suffix only after a good copy.
+    size=$("$tools/busybox" stat -c %s "$logs/$name")
+    "$tools/busybox" dd if="$logs/$name" of="$dir/$name" bs=32k conv=notrunc status=none
+    "$tools/busybox" truncate -s "$size" "$dir/$name"
     sample "$name.copied" >> "$tools/export-times"
     fsync "$dir/$name"
     sample "$name.synced" >> "$tools/export-times"
