@@ -13,6 +13,10 @@ case "$policy" in
         fi
         read -r STARRY_MOUNT_START unused < /proc/uptime || STARRY_MOUNT_START=unknown
         export STARRY_MOUNT_START
+        if [ -r /proc/boot_block_io ] &&
+           read -r disk reads sectors rest < /proc/boot_block_io && [ "$disk" = 0 ]; then
+            export STARRY_START_READS="$reads" STARRY_START_SECTORS="$sectors"
+        fi
         mkdir -p /sdcard
         printf 'Direct ext4 rootfs: %s (checking identity)\n' "$source"
         ;;

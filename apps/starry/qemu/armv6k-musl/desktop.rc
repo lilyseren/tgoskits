@@ -11,5 +11,22 @@ poweroff() { echo poweroff > /tmp/starry-tools/request && exit 85; }
 reboot() { echo reboot > /tmp/starry-tools/request && exit 85; }
 read -r STARRY_BASH_READY unused < /proc/uptime || STARRY_BASH_READY=unknown
 export STARRY_BASH_READY
+# Use only Bash builtins, so timing never starts another program from SD.
+starry_boot_stats() {
+    local value disk reads sectors rest
+    local -a times=()
+    for value in "$STARRY_MOUNT_START" "$STARRY_MOUNT_DONE" "$STARRY_CHROOT_START" "$STARRY_BASH_READY"; do
+        [[ $value =~ ^([0-9]+)[.]([0-9][0-9]) ]] || return 0
+        times+=( "$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))" )
+    done
+    printf 'Rootfs ms: mount=%d setup=%d bash=%d\n' "$(((times[1]-times[0])*10))" \
+        "$(((times[2]-times[1])*10))" "$(((times[3]-times[2])*10))"
+    if [[ -r /proc/boot_block_io && $STARRY_START_READS =~ ^[0-9]+$ && $STARRY_START_SECTORS =~ ^[0-9]+$ ]] &&
+       read -r disk reads sectors rest < /proc/boot_block_io && [[ $disk == 0 ]]; then
+        printf 'SD reads: req=%d sectors=%d\n' "$((reads-STARRY_START_READS))" "$((sectors-STARRY_START_SECTORS))"
+    fi
+}
+starry_boot_stats
+unset -f starry_boot_stats
 echo "Performance test: exit to bootstrap, then ./bench.sh"
 echo 'Desktop: ./weston.sh    System: poweroff / reboot    Bootstrap: exit'

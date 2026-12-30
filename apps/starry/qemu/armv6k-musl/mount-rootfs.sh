@@ -15,6 +15,12 @@ else
     echo "Rootfs image or block device missing: $source" >&2; exit 1
 fi
 mkdir -p /mnt/rootfs
-mount -t ext4 -o "$options" "$source" /mnt/rootfs
+# BusyBox otherwise retries a failed writable mount read-only and reports
+# success, leaving the shell and the desktop logger on a read-only volume.
+if [ "$mode" = rw ]; then
+    mount -w -t ext4 -o "$options" "$source" /mnt/rootfs
+else
+    mount -t ext4 -o "$options" "$source" /mnt/rootfs
+fi
 printf 'Rootfs mounted %s at /mnt/rootfs from %s\n' "$mode" "$source"
 ls /mnt/rootfs
