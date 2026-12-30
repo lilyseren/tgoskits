@@ -7,7 +7,8 @@ export PATH="$tools:/bin:/usr/bin:/sbin:/usr/sbin"
 bind=/sys/class/vtconsole/vtcon1/bind
 [ "$(cat "$bind")" = 1 ] || { echo 'Console already released.' >&2; exit 1; }
 saved=$("$tools/busybox" stty -g)
-logs=/root/weston-logs
+persist_logs=/root/weston-logs
+logs=/tmp/weston-logs
 # Record cumulative counters in RAM so sampling cannot generate SD traffic.
 sample() {
     read -r stamp unused < /proc/uptime || stamp=unknown
@@ -39,7 +40,7 @@ profile() {
 }
 export XDG_RUNTIME_DIR=/tmp/weston-runtime XDG_CACHE_HOME=/tmp/starry-cache
 export WESTON_MODULE_MAP=fbdev-backend.so=$tools/fbdev-backend.so STARRY_DEFER_CONSOLE=1
-mkdir -p "$logs" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME/fontconfig"
+mkdir -p "$logs" "$persist_logs" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME/fontconfig"
 chmod 700 "$XDG_RUNTIME_DIR"
 mkdir "$tools/running" || { echo 'Weston launch already active.' >&2; exit 1; }
 trace=$tools/running/timeline
@@ -134,6 +135,9 @@ progress() {
     printf 'Saving logs: %s (uptime %s)\n' "$1" "$stamp"
 }
 : > "$tools/export-times"
+for name in weston.log weston-clients.log startup.txt; do
+    cp "$logs/$name" "$persist_logs/$name"
+done
 progress sync_root
 sync
 progress mount_fat
@@ -153,7 +157,8 @@ for name in weston.log weston-clients.log startup.txt; do
     progress "$name"
     if [ "$name" = startup.txt ]; then
         cat "$tools/export-times" >> "$logs/startup.txt"
-        fsync "$logs/startup.txt"
+        cp "$logs/startup.txt" "$persist_logs/startup.txt"
+        fsync "$persist_logs/startup.txt"
     fi
     # O_TRUNC frees the entire FAT chain before the first write. Reuse
     # existing clusters and trim any stale suffix only after a good copy.
