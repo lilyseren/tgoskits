@@ -175,6 +175,8 @@ fn transfer_plan(
     byte_len: usize,
     op: RequestOp,
 ) -> Result<TransferPlan, BlockError> {
+    let mut info = info;
+    info.limits.max_blocks_per_request = info.limits.block_limit(op);
     let planner = transfer_planner(info, MAX_RUNTIME_TRANSFER_BYTES)
         .map_err(|error| block_io_error("create transfer plan", op, block_id, error))?;
     planner
@@ -349,5 +351,37 @@ pub(super) fn ensure_sleepable() -> BlockResult {
         Err(BlockError::WouldBlock)
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rdif_block::{DeviceInfo, QueueLimits};
+
+    use super::*;
+
+    #[test]
+    fn read_override_leaves_writes_and_zero_fallback_single_block() {
+        let dma = dma_api::DmaDeviceInfo::new(
+            dma_api::DmaDomainId::Direct,
+            dma_api::DmaCoherency::NonCoherent,
+            dma_api::DmaConstraints::new(u64::MAX).with_max_segment_size(4096),
+        );
+        let mut limits = QueueLimits::simple(512, dma);
+        limits.dma = dma;
+        limits.max_read_blocks_per_request = core::num::NonZeroU32::new(8);
+        let info = QueueInfo {
+            id: 0,
+            device: DeviceInfo::new(32, 512),
+            limits,
+        };
+        let read = transfer_plan(info, 3, 9 * 512, RequestOp::Read).unwrap();
+        let chunks: Vec<_> = read
+            .map(|c| (c.lba, c.block_count, c.byte_offset))
+            .collect();
+        assert_eq!(chunks, [(3, 8, 0), (11, 1, 4096)]);
+        let write = transfer_plan(info, 3, 9 * 512, RequestOp::Write).unwrap();
+        assert_eq!(write.count(), 9);
+        assert_eq!(transfer_planner(info, 4096).unwrap().chunk_size(), 512);
     }
 }

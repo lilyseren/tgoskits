@@ -470,6 +470,7 @@ pub(super) fn limits(
         max_inflight: max_inflight.max(1),
         max_submit_batch: max_inflight.max(1),
         max_blocks_per_request: max_blocks,
+        max_read_blocks_per_request: None,
         max_write_zeroes_blocks: 0,
         max_segments: 1,
         supported_flags: RequestFlags::NONE,

@@ -1,6 +1,6 @@
 use dma_api::{DmaConstraints, DmaDeviceInfo};
 
-use crate::request::RequestFlags;
+use crate::request::{RequestFlags, RequestOp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceInfo {
@@ -44,7 +44,10 @@ pub struct QueueLimits {
     pub max_inflight: usize,
     /// Maximum requests one native queue operation may stage before commit.
     pub max_submit_batch: usize,
+    /// Common bound, also used for all ordinary writes.
     pub max_blocks_per_request: u32,
+    /// Optional read-only override for hosts with asymmetric transfer sizes.
+    pub max_read_blocks_per_request: Option<core::num::NonZeroU32>,
     /// Maximum logical blocks per zero-range request; zero means unsupported.
     /// Independent of DMA transfer and segment limits.
     pub max_write_zeroes_blocks: u32,
@@ -54,6 +57,14 @@ pub struct QueueLimits {
 }
 
 impl QueueLimits {
+    /// Resolve the hardware block count before applying DMA and runtime caps.
+    pub fn block_limit(&self, op: RequestOp) -> u32 {
+        match (op, self.max_read_blocks_per_request) {
+            (RequestOp::Read, Some(limit)) => limit.get(),
+            _ => self.max_blocks_per_request,
+        }
+    }
+
     pub const fn simple(logical_block_size: usize, dma: DmaDeviceInfo) -> Self {
         let device_constraints = dma.constraints();
         let align = if device_constraints.align > logical_block_size {
@@ -76,6 +87,7 @@ impl QueueLimits {
             max_inflight: 1,
             max_submit_batch: 1,
             max_blocks_per_request: 1,
+            max_read_blocks_per_request: None,
             max_write_zeroes_blocks: 0,
             max_segments: 1,
             supported_flags: RequestFlags::NONE,

@@ -271,6 +271,7 @@ impl AhciQueue {
                 max_inflight: scheduling_depth,
                 max_submit_batch: scheduling_depth,
                 max_blocks_per_request: max_blocks,
+                max_read_blocks_per_request: None,
                 max_write_zeroes_blocks: 0,
                 max_segments: 1,
                 supported_flags,

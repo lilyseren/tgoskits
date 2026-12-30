@@ -283,7 +283,7 @@ pub fn validate_owned_request_shape(
                 return Err(BlkError::NotSupported);
             }
             if request.block_count == 0
-                || request.block_count > limits.max_blocks_per_request
+                || request.block_count > limits.block_limit(request.op)
                 || request.lba >= info.num_blocks
                 || request
                     .lba
@@ -582,6 +582,29 @@ mod tests {
                 &request_with(0x1000, 512),
             ),
             Err(BlkError::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn larger_read_limit_does_not_allow_multi_block_writes() {
+        let mut limits =
+            queue_limits_with(DmaConstraints::new(u64::MAX).with_max_segment_size(4096));
+        limits.max_read_blocks_per_request = core::num::NonZeroU32::new(8);
+        let device = info_with(limits).device;
+        let mut request = request_with(0x1000, 4096);
+        assert_eq!(
+            validate_owned_request_shape(device, limits, &request),
+            Err(BlkError::InvalidBlockIndex(0))
+        );
+        request.op = RequestOp::Read;
+        assert_eq!(
+            validate_owned_request_shape(device, limits, &request),
+            Ok(())
+        );
+        request.block_count = 9;
+        assert_eq!(
+            validate_owned_request_shape(device, limits, &request),
+            Err(BlkError::InvalidBlockIndex(0))
         );
     }
 
