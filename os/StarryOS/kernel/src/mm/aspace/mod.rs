@@ -1684,6 +1684,9 @@ impl AddrSpace {
                 {
                     let mut pt = pt;
                     ax_runtime::hal::paging::retain_cpu_vectors(&mut pt)?;
+                    // Publish the freshly initialized L1 root and vector table
+                    // once so subsequent context switches do not need a full L1D clean.
+                    ax_cpu::barrier::synchronize_page_table_writes();
                     pt
                 }
                 #[cfg(not(target_arch = "arm"))]

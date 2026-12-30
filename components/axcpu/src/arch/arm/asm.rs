@@ -111,16 +111,22 @@ pub(crate) fn mp11_physically_tagged_icache() -> bool {
 /// must still publish modified instructions with flush_icache_all(). Other
 /// CPU implementations keep the bootstrap full instruction invalidation.
 /// No remote CPU is covered.
-pub fn flush_tlb(_vaddr: Option<VirtAddr>) {
+pub fn flush_tlb(vaddr: Option<VirtAddr>) {
     super::cache::publish_page_tables();
-    invalidate_published_translations();
+    invalidate_published_translations(vaddr);
 }
 
 // The caller must have published all table stores before entering this helper.
-fn invalidate_published_translations() {
+fn invalidate_published_translations(vaddr: Option<VirtAddr>) {
     // SAFETY: these operations invalidate only local CPU translation state.
     unsafe {
-        asm!("mcr p15, 0, {zero}, c8, c7, 0", zero = in(reg) 0u32, options(nostack));
+        if let Some(address) = vaddr {
+            // In untagged mode (ASID 0), MVA bits [31:12] with ASID 0 target one page.
+            let mva = (address.as_usize() as u32) & !0xfff;
+            asm!("mcr p15, 0, {mva}, c8, c7, 1", mva = in(reg) mva, options(nostack));
+        } else {
+            asm!("mcr p15, 0, {zero}, c8, c7, 0", zero = in(reg) 0u32, options(nostack));
+        }
         if !mp11_physically_tagged_icache() {
             asm!("mcr p15, 0, {zero}, c7, c5, 0", zero = in(reg) 0u32, options(nostack));
         }
@@ -157,15 +163,18 @@ pub fn update_mmu_cache(address: VirtAddr) {
 #[cfg(feature = "uspace")]
 pub unsafe fn install_user_address_space(address_space: crate::mmu::HardwareAddressSpace) {
     assert!(!irqs_enabled());
-    // SAFETY: caller supplies the live, unsplit root and owns the CPU boundary.
-    unsafe {
-        write_user_page_table(address_space.root());
-    }
-    // The TTBR write already published descriptors via write_kernel_page_table.
-    // IRQs remain masked and this path makes no intervening page-table stores.
-    // Preserve completion ordering without a second full MP11 L1D clean.
+    let root = address_space.root();
+    assert_eq!(root.as_usize() & 0x3fff, 0);
+    // Page-table mutations and fresh user roots publish descriptors via
+    // synchronize_page_table_writes() or flush_tlb() before activation.
+    // Avoid a full MP11 L1D clean on every context switch.
     data_sync_system();
-    invalidate_published_translations();
+    // SAFETY: caller supplies the live, published, unsplit root with IRQs off.
+    unsafe {
+        asm!("mcr p15, 0, {root}, c2, c0, 0", root = in(reg) root.as_usize(), options(nostack));
+    }
+    instruction_sync();
+    invalidate_published_translations(None);
 }
 
 /// Probes current user read/write permission without touching the addressed page.
