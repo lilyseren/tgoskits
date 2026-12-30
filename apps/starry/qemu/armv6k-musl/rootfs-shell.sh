@@ -25,7 +25,7 @@ if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
     mkdir -p "$tools"
     chmod 700 "$tools"
     # Preserve the initramfs's relative BusyBox links in one process.
-    cp -df /bin/busybox /bin/cat /bin/chmod /bin/mkdir /bin/mount /bin/mountpoint \
+    cp -df /bin/busybox /bin/starry-stat /bin/cat /bin/chmod /bin/mkdir /bin/mount /bin/mountpoint \
         /bin/umount /bin/sync /bin/tail /bin/cp /bin/fsync /bin/cmp /bin/grep /bin/sleep /bin/rm \
         /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh \
         /etc/weston.ini /etc/fbdev-backend.so "$tools/"

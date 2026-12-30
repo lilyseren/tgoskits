@@ -1,5 +1,6 @@
 cd /root || exit 1
 source /root/.bashrc
+starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
 function ./weston.sh {
     local rc=0
     /tmp/starry-tools/busybox sh /tmp/starry-tools/desktop.sh "$@" || rc=$?
@@ -29,4 +30,5 @@ starry_boot_stats() {
 starry_boot_stats
 unset -f starry_boot_stats
 echo "Performance test: exit to bootstrap, then ./bench.sh"
+echo 'Stats: starry-stat [samples]'
 echo 'Desktop: ./weston.sh    System: poweroff / reboot    Bootstrap: exit'

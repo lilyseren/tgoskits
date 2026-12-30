@@ -97,6 +97,7 @@ def compile_static(name, source):
 compile_static('init', 'terminal.c' if a.interactive else 'init.c')
 if a.manual_desktop:
     compile_static('bench', 'bench.c')
+    compile_static('starry-stat', 'starry-stat.c')
 if a.sd_readcheck:
     compile_static('readcheck', 'readcheck.c')
 archive = bytearray()
@@ -172,6 +173,7 @@ if a.interactive:
         file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
     if a.manual_desktop:
         file('bin/bench', (out/'bench').read_bytes())
+        file('bin/starry-stat', (out/'starry-stat').read_bytes())
         file('root/bench.sh', (src/'bench.sh').read_bytes())
         for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc']:
             file('etc/'+helper, (src/helper).read_bytes())

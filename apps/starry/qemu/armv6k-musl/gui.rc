@@ -1,4 +1,5 @@
 source /root/.bashrc
+starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
 session=/tmp/starry-tools/running
 echo "$$" > "$session/bash-$$"
 trap '/tmp/starry-tools/rm -f "$session/bash-$$"' EXIT
