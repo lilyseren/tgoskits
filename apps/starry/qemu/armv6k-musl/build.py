@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build ARMv6K musl applications and an original-kernel initramfs."""
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import shlex
@@ -27,12 +28,15 @@ source.add_argument('--sd-rootfs-partition', help='direct ext4 source, e.g. /dev
 p.add_argument('--weston-fbdev', type=Path, help='bundle ARM fbdev module for automatic SD launch')
 p.add_argument('--sd-readcheck', action='store_true',
                help='read-only SD diagnostic instead of entering the partition shell')
+p.add_argument('--python-archive', type=Path, help='pin an optional FAT CPython archive for manual desktop shells')
 p.add_argument('--manual-desktop', action='store_true', help='interactive partition shell with managed Weston and power commands')
 p.add_argument('--weston-sd-log', action='store_true',
                help='launch Weston once from p2 and export RAM logs to FAT p1 after exit')
 p.add_argument('--output-dir', type=Path, default=root / 'target/user/armv6k-musl')
 p.add_argument('--touch-calibration', type=Path, help='embed four validated ADC coordinates for this device')
 a = p.parse_args()
+if a.python_archive and not a.manual_desktop:
+    p.error('--python-archive requires --manual-desktop')
 if a.touch_calibration and not a.interactive:
     p.error('--touch-calibration requires --interactive')
 calibration_data = None
@@ -173,6 +177,9 @@ if a.interactive:
         file('etc/weston-launch.sh', (overlay/'root/weston.sh').read_bytes())
     if a.manual_desktop:
         file('bin/bench', (out/'bench').read_bytes())
+        if a.python_archive:
+            digest = hashlib.sha256(a.python_archive.read_bytes()).hexdigest()
+            file('etc/python3', (src/'python3.sh').read_bytes().replace(b'@SHA256@', digest.encode()))
         file('bin/starry-stat', (out/'starry-stat').read_bytes())
         file('root/bench.sh', (src/'bench.sh').read_bytes())
         for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc']:

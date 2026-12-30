@@ -1,4 +1,7 @@
 source /root/.bashrc
+if [[ -x /tmp/starry-tools/python3 ]]; then
+    export PATH="$PATH:/tmp/starry-tools"
+fi
 starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
 session=/tmp/starry-tools/running
 echo "$$" > "$session/bash-$$"

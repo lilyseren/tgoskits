@@ -1,5 +1,8 @@
 cd /root || exit 1
 source /root/.bashrc
+if [[ -x /tmp/starry-tools/python3 ]]; then
+    export PATH="$PATH:/tmp/starry-tools"
+fi
 starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
 function ./weston.sh {
     local rc=0

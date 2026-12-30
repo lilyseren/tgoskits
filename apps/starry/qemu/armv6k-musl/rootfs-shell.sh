@@ -29,6 +29,9 @@ if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
         /bin/umount /bin/sync /bin/tail /bin/cp /bin/fsync /bin/cmp /bin/grep /bin/sleep /bin/rm \
         /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh \
         /etc/weston.ini /etc/fbdev-backend.so "$tools/"
+    if [ -x /etc/python3 ]; then
+        cp /etc/python3 "$tools/python3"
+    fi
     if [ -r /proc/boot_observer ]; then
         cat /proc/boot_observer | tee -a "$root/root/boot-observer.log"
     fi
