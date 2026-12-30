@@ -3,5 +3,6 @@
 / {
     mmc@10100000 {
         /delete-property/ read-only;
+        nintendo,multi-block-read;
     };
 };
