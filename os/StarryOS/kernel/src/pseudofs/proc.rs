@@ -2184,8 +2184,15 @@ fn builder(fs: Arc<SimpleFs>, view: PidView) -> DirMaker {
                     .unwrap_or_default().iter().enumerate()
                 {
                     let stats = device.io_stats();
-                    writeln!(out, "{i} {} {} {} {}", stats.reads, stats.sectors_read,
-                        stats.writes, stats.sectors_written).expect("write to String");
+                    // Keep the first five fields stable for existing read checks.
+                    // Busy time counts overlapping requests only once, while
+                    // per-operation durations include software queue waits.
+                    writeln!(
+                        out, "{i} {} {} {} {} {} {} {} {} {} {} {}",
+                        stats.reads, stats.sectors_read, stats.writes, stats.sectors_written,
+                        stats.busy_ns, stats.read_ns, stats.write_ns, stats.flushes,
+                        stats.flush_ns, stats.failed_requests, stats.inflight
+                    ).expect("write to String");
                 }
                 Ok(out)
             }),
