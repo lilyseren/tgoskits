@@ -122,8 +122,15 @@ impl Ext4FileSystem {
         if inode.i_flags & Ext4Inode::EXT4_NOATIME_FL != 0 {
             return Ok(());
         }
+        let inode_size = self.inode_disk_size();
+        let atime = inode.atime_ts(inode_size);
         let now = super::time::get_now(device, &mut None)?;
-        if inode.atime_ts(self.inode_disk_size()).sec == now.sec {
+        let mtime = inode.mtime_ts(inode_size);
+        let ctime = inode.ctime_ts(inode_size);
+        if atime.sec == now.sec
+            && (atime.sec, atime.nsec) >= (mtime.sec, mtime.nsec)
+            && (atime.sec, atime.nsec) >= (ctime.sec, ctime.nsec)
+        {
             return Ok(());
         }
 
