@@ -27,7 +27,7 @@ if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
     # Preserve the initramfs's relative BusyBox links in one process.
     cp -df /bin/busybox /bin/starry-stat /bin/cat /bin/chmod /bin/mkdir /bin/mount /bin/mountpoint \
         /bin/umount /bin/sync /bin/tail /bin/cp /bin/fsync /bin/cmp /bin/grep /bin/sleep /bin/rm \
-        /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh \
+        /etc/gui-shell /etc/gui-terminal /etc/gui.rc /etc/desktop.rc /etc/desktop.sh /etc/3ds-panel.sh \
         /etc/weston.ini /etc/fbdev-backend.so "$tools/"
     if [ -x /etc/python3 ]; then
         cp /etc/python3 "$tools/python3"

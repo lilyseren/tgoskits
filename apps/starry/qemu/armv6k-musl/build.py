@@ -182,7 +182,7 @@ if a.interactive:
             file('etc/python3', (src/'python3.sh').read_bytes().replace(b'@SHA256@', digest.encode()))
         file('bin/starry-stat', (out/'starry-stat').read_bytes())
         file('root/bench.sh', (src/'bench.sh').read_bytes())
-        for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc']:
+        for helper in ['desktop.rc', 'desktop.sh', 'power.sh', 'gui-shell', 'gui-terminal', 'gui.rc', '3ds-panel.sh']:
             file('etc/'+helper, (src/helper).read_bytes())
     if a.weston_sd_log:
         file('etc/weston-sd-log.sh', (src/'weston-sd-log.sh').read_bytes())

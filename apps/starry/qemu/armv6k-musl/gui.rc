@@ -3,6 +3,7 @@ if [[ -x /tmp/starry-tools/python3 ]]; then
     export PATH="$PATH:/tmp/starry-tools"
 fi
 starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
+3ds-panel() { /bin/bash /tmp/starry-tools/3ds-panel.sh "$@"; }
 session=/tmp/starry-tools/running
 echo "$$" > "$session/bash-$$"
 trap '/tmp/starry-tools/rm -f "$session/bash-$$"' EXIT

@@ -4,6 +4,7 @@ if [[ -x /tmp/starry-tools/python3 ]]; then
     export PATH="$PATH:/tmp/starry-tools"
 fi
 starry-stat() { /tmp/starry-tools/starry-stat "$@"; }
+3ds-panel() { /bin/bash /tmp/starry-tools/3ds-panel.sh "$@"; }
 function ./weston.sh {
     local rc=0
     /tmp/starry-tools/busybox sh /tmp/starry-tools/desktop.sh "$@" || rc=$?
