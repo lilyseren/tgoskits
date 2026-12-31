@@ -1,7 +1,7 @@
 //! Bounded PIO cursor. A ready indication authorizes exactly one block.
 use core::ops::Range;
 
-pub const MAX_READ_BLOCKS: u32 = 64;
+pub const MAX_READ_BLOCKS: u32 = 32;
 
 pub(crate) struct Receive {
     pub(crate) remaining: u16,
