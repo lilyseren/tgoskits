@@ -22,4 +22,3 @@ if [ "$mode" = rw ]; then
 else
     mount -t ext4 -o "$options" "$source" /mnt/rootfs
 fi
-printf 'Rootfs mounted %s at /mnt/rootfs from %s\n' "$mode" "$source"

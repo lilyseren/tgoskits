@@ -33,7 +33,7 @@ if [ -x /etc/desktop.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
         cp /etc/python3 "$tools/python3"
     fi
     if [ -r /proc/boot_observer ]; then
-        cat /proc/boot_observer | tee -a "$root/root/boot-observer.log"
+        cat /proc/boot_observer >> "$root/root/boot-observer.log"
     fi
     echo 'Entering writable rootfs Bash. Start the desktop with ./weston.sh'
     rc=0
@@ -52,5 +52,4 @@ if [ -x /etc/weston-sd-log.sh ] && [ "${STARRY_PARTITION_READY:-0}" = 1 ]; then
     /etc/weston-sd-log.sh "$root" || echo 'SD LOG FAILED; inspect /tmp in RAM before reboot.' >&2
 fi
 printf 'Entering SD rootfs; exit returns to the original terminal.\n'
-printf 'Prepared mounts remain until ./unmount-rootfs.sh is run.\n'
 STARRY_SD_ROOTFS=1 HOME=/root SHELL=/bin/bash HISTFILE=/tmp/rootfs-history PS1='rootfs:\w# ' exec chroot "$root" /bin/sh -c 'cd /root && exec /bin/bash --noprofile -i'

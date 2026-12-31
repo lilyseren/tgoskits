@@ -66,8 +66,6 @@ static void export_calibration(void) {
         if(fclose(file)!=0)failed=1;
         if(failed)perror(path);
     } else perror(path);
-    printf("\nTOUCH_CALIBRATION: %d %d %d %d\n",cal_x1,cal_y1,cal_x2,cal_y2);
-    printf("Calibration data: %s (also shown on Fn page 3)\n",path);
 }
 
 static struct termios saved_stdin;
@@ -417,11 +415,9 @@ int main(int argc,char **argv) {
         "/etc/3ds-touch-calibration.conf","/root/.touch-calibration"};
     for(size_t i=0;i<sizeof(profiles)/sizeof(profiles[0]);i++) {
         if(read_calibration(profiles[i])) {
-            printf("Touch calibration loaded: %s\n",profiles[i]);export_calibration();break;
+            export_calibration();break;
         }
     }
-    struct timespec screen_start,screen_end;
-    int timed=clock_gettime(CLOCK_MONOTONIC,&screen_start)==0;
     prepare_fb();
     if(fb>=0 && native_rotation) {
         pixels=mmap(NULL,(size_t)stride*fb_height,PROT_READ|PROT_WRITE,MAP_SHARED,fb,0);
@@ -430,10 +426,6 @@ int main(int argc,char **argv) {
     }
     if(!pixels)pixels=calloc(stride,fb_height);
     if(!pixels){perror("keyboard pixels");return 1;}draw();
-    if(timed && clock_gettime(CLOCK_MONOTONIC,&screen_end)==0)
-        printf("Keyboard ready: first frame %lld ms\n",
-            (long long)(screen_end.tv_sec-screen_start.tv_sec)*1000+
-            (screen_end.tv_nsec-screen_start.tv_nsec)/1000000);
 
     master=posix_openpt(O_RDWR|O_NOCTTY|O_NONBLOCK|O_CLOEXEC);
     if(master<0 || grantpt(master)<0 || unlockpt(master)<0){perror("PTY");return 1;}

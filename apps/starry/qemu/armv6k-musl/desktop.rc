@@ -15,4 +15,3 @@ poweroff() { echo poweroff > /tmp/starry-tools/request && exit 85; }
 reboot() { echo reboot > /tmp/starry-tools/request && exit 85; }
 read -r STARRY_BASH_READY unused < /proc/uptime || STARRY_BASH_READY=unknown
 export STARRY_BASH_READY
-echo 'Desktop: ./weston.sh    System: poweroff / reboot    Bootstrap: exit'
