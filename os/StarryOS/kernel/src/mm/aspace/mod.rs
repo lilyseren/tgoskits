@@ -6985,13 +6985,26 @@ impl AddrSpace {
                 owner.page.clone(),
             )
         };
-        let mapping_preimage = match self.capture_mapping_preimage(range) {
-            Ok(preimage) => preimage,
-            Err(error) => {
-                warn!("could not retain page-fault preimage for {vaddr:?}: {error}");
-                return PageFaultApplyOutcome::Cancel(FaultResult::Retry);
-            }
-        };
+        let is_fresh_unswapped = matches!(fault_preimage, FaultPteSnapshot::NotMapped)
+            && owner_transition == PteOwnerTransition::Installed
+            && attempt.prepared().plan.swapped.is_none();
+        let mapping_preimage =
+            if is_fresh_unswapped && self.mapping_slots_overlapping(range).next().is_none() {
+                MappingPreimage {
+                    vma_root: self.vma_root.clone(),
+                    vm_stat: self.vm_stat.snapshot(),
+                    leaves: Vec::new(),
+                    swapped: Vec::new(),
+                }
+            } else {
+                match self.capture_mapping_preimage(range) {
+                    Ok(preimage) => preimage,
+                    Err(error) => {
+                        warn!("could not retain page-fault preimage for {vaddr:?}: {error}");
+                        return PageFaultApplyOutcome::Cancel(FaultResult::Retry);
+                    }
+                }
+            };
         let replaces_owner = owner_transition == PteOwnerTransition::Replaced;
         let retired_owners = if replaces_owner {
             match self.prepare_retired_mapping_owners(range) {
