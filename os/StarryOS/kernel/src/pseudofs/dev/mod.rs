@@ -11,6 +11,7 @@ mod ivshmem;
 #[cfg(feature = "ivshmem")]
 mod ivshmem_session;
 // The coherent dma-heap is shared by GPUs and other DMA devices.
+pub(super) mod board_control;
 #[cfg(starry_drm)]
 mod dmaheap;
 #[cfg(starry_drm)]
@@ -586,8 +587,10 @@ fn builder(
         );
     }
 
-    let manual_fbcon = ax_runtime::hal::boot::bootargs().unwrap_or("")
-        .split_ascii_whitespace().any(|arg| arg == "fbcon=manual");
+    let manual_fbcon = ax_runtime::hal::boot::bootargs()
+        .unwrap_or("")
+        .split_ascii_whitespace()
+        .any(|arg| arg == "fbcon=manual");
     if ax_display::has_display() && !manual_fbcon {
         if let Err(error) = tty::install_framebuffer_console() {
             warn!("Framebuffer console preparation failed; retaining early output: {error:?}");

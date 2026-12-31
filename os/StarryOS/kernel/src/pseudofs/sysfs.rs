@@ -192,7 +192,16 @@ struct ClassDir {
 
 impl SimpleDirOps for ClassDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
-        let names: &'static [&'static str] = &["drm", "graphics", "input", "pwm", "vtconsole"];
+        let names: &'static [&'static str] = &[
+            "backlight",
+            "drm",
+            "graphics",
+            "input",
+            "leds",
+            "power_supply",
+            "pwm",
+            "vtconsole",
+        ];
         Box::new(names.iter().copied().map(Cow::Borrowed))
     }
 
@@ -210,19 +219,36 @@ impl SimpleDirOps for ClassDir {
                     Arc::new(ClassSubsystemDir::new(fs, "drm", names)),
                 )
             }
-            "graphics" => SimpleDir::new_maker(fs.clone(), Arc::new(FramebufferDir { fs, class: true })),
+            "graphics" => {
+                SimpleDir::new_maker(fs.clone(), Arc::new(FramebufferDir { fs, class: true }))
+            }
             "vtconsole" => {
                 let mut directory = DirSchema::new();
                 if framebuffer_present() {
                     let mut console = DirSchema::new();
-                    console.add("name", SimpleFile::new_regular(fs.clone(), || Ok("(M) frame buffer device\n")));
-                    console.add("bind", crate::pseudofs::SpecialFsFile::new_regular_with_perm(
-                        fs.clone(), FramebufferBind, axfs_ng_vfs::NodePermission::from_bits_truncate(0o644)));
-                    directory.add("vtcon1", SimpleDir::new_maker(fs.clone(), Arc::new(console)));
+                    console.add(
+                        "name",
+                        SimpleFile::new_regular(fs.clone(), || Ok("(M) frame buffer device\n")),
+                    );
+                    console.add(
+                        "bind",
+                        crate::pseudofs::SpecialFsFile::new_regular_with_perm(
+                            fs.clone(),
+                            FramebufferBind,
+                            axfs_ng_vfs::NodePermission::from_bits_truncate(0o644),
+                        ),
+                    );
+                    directory.add(
+                        "vtcon1",
+                        SimpleDir::new_maker(fs.clone(), Arc::new(console)),
+                    );
                 }
                 SimpleDir::new_maker(fs, Arc::new(directory))
             }
             "input" => SimpleDir::new_maker(fs.clone(), Arc::new(InputClassDir { fs })),
+            "backlight" => crate::pseudofs::dev::board_control::backlight_class_dir_maker(fs),
+            "leds" => crate::pseudofs::dev::board_control::leds_class_dir_maker(fs),
+            "power_supply" => crate::pseudofs::dev::board_control::power_supply_class_dir_maker(fs),
             "pwm" => crate::pseudofs::dev::pwm::pwm_class_dir_maker(fs),
             _ => return Err(VfsError::NotFound),
         }))
@@ -811,7 +837,9 @@ impl SimpleDirOps for VirtualDir {
                     Arc::new(DeviceContainer::new(fs, "drm", entries)),
                 )
             }
-            "graphics" => SimpleDir::new_maker(fs.clone(), Arc::new(FramebufferDir { fs, class: false })),
+            "graphics" => {
+                SimpleDir::new_maker(fs.clone(), Arc::new(FramebufferDir { fs, class: false }))
+            }
             "input" => SimpleDir::new_maker(fs.clone(), Arc::new(InputDevicesDir { fs })),
             _ => return Err(VfsError::NotFound),
         }))
@@ -1174,15 +1202,20 @@ fn platform_drm_directory(fs: Arc<SimpleFs>) -> DirMaker {
     SimpleDir::new_maker(fs, Arc::new(entries))
 }
 
-
 // Both the class links and device attributes enumerate the runtime owner.
-struct FramebufferDir { fs: Arc<SimpleFs>, class: bool }
+struct FramebufferDir {
+    fs: Arc<SimpleFs>,
+    class: bool,
+}
 impl SimpleDirOps for FramebufferDir {
     fn child_names<'a>(&'a self) -> Box<dyn Iterator<Item = Cow<'a, str>> + 'a> {
         Box::new((0..ax_display::framebuffer_count()).map(|index| Cow::Owned(format!("fb{index}"))))
     }
     fn lookup_child(&self, name: &str) -> VfsResult<NodeOpsMux> {
-        let index = name.strip_prefix("fb").and_then(|n| n.parse::<usize>().ok()).ok_or(VfsError::NotFound)?;
+        let index = name
+            .strip_prefix("fb")
+            .and_then(|n| n.parse::<usize>().ok())
+            .ok_or(VfsError::NotFound)?;
         if name != format!("fb{index}") || index >= ax_display::framebuffer_count() {
             return Err(VfsError::NotFound);
         }
@@ -1190,24 +1223,39 @@ impl SimpleDirOps for FramebufferDir {
             let target = format!("../../devices/virtual/graphics/fb{index}");
             return Ok(SimpleSymlink::new(self.fs.clone(), move || Ok(target.clone())).into());
         }
-        Ok(NodeOpsMux::Dir(SimpleDir::new_maker(self.fs.clone(), Arc::new(DeviceAttributesDir {
-            fs: self.fs.clone(), subsystem: "graphics", name: name.to_owned(),
-            dev: (FB_MAJOR, index as u32), devname: name.to_owned(), parent_kind: ParentKind::ClassRoot,
-        }))))
+        Ok(NodeOpsMux::Dir(SimpleDir::new_maker(
+            self.fs.clone(),
+            Arc::new(DeviceAttributesDir {
+                fs: self.fs.clone(),
+                subsystem: "graphics",
+                name: name.to_owned(),
+                dev: (FB_MAJOR, index as u32),
+                devname: name.to_owned(),
+                parent_kind: ParentKind::ClassRoot,
+            }),
+        )))
     }
 }
 
 struct FramebufferBind;
 impl crate::pseudofs::DirectRwFsFileOps for FramebufferBind {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> VfsResult<usize> {
-        let data = if crate::pseudofs::dev::framebuffer_console_active() { b"1\n" } else { b"0\n" };
-        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(data.len());
+        let data = if crate::pseudofs::dev::framebuffer_console_active() {
+            b"1\n"
+        } else {
+            b"0\n"
+        };
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(data.len());
         let count = buf.len().min(data.len() - start);
         buf[..count].copy_from_slice(&data[start..start + count]);
         Ok(count)
     }
     fn write_at(&self, buf: &[u8], _offset: u64) -> VfsResult<usize> {
-        let value = core::str::from_utf8(buf).map_err(|_| VfsError::InvalidInput)?.trim();
+        let value = core::str::from_utf8(buf)
+            .map_err(|_| VfsError::InvalidInput)?
+            .trim();
         match value {
             "1" => {
                 if !crate::pseudofs::dev::install_framebuffer_console().map_err(|_| VfsError::Io)? {
