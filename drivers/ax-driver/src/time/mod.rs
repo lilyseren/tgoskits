@@ -7,6 +7,7 @@ mod cmos;
 mod cmos_decode;
 #[cfg(any(
     test,
+    target_arch = "arm",
     target_arch = "loongarch64",
     target_arch = "riscv64",
     target_arch = "x86_64"
@@ -20,6 +21,10 @@ mod goldfish;
 mod loongson;
 #[cfg(any(test, target_arch = "loongarch64"))]
 mod loongson_decode;
+#[cfg(target_arch = "arm")]
+pub mod nintendo_mcu;
+#[cfg(any(test, target_arch = "arm"))]
+pub mod nintendo_mcu_decode;
 #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
 mod pl031;
 #[cfg(target_arch = "riscv64")]

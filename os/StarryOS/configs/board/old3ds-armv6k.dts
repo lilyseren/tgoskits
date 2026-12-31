@@ -45,6 +45,10 @@
         compatible = "nintendo,3ds-input";
         reg = <0x10146000 0x20>, <0x10142800 0x20>, <0x101401c0 0x20>, <0x10141220 0x20>;
     };
+    mcu@10144000 {
+        compatible = "nintendo,3ds-mcu";
+        reg = <0x10144000 0x20>, <0x10202240 0x10>, <0x10202a40 0x10>;
+    };
     framebuffer@23ef0000 {
         compatible = "nintendo,luma-firm-framebuffer";
         reg = <0x23ef0000 0x20>, <0x18000000 0x00600000>, <0x10400400 0x200>;
