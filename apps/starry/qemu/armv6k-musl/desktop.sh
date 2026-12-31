@@ -38,7 +38,7 @@ profile() {
     printf '%s vm pgfault=%s free_pages=%s user=%s sys=%s\n' \
         "$stamp" "$faults" "$free_pages" "$user_ticks" "$sys_ticks"
 }
-export XDG_RUNTIME_DIR=/tmp/weston-runtime XDG_CACHE_HOME=/tmp/starry-cache
+export XDG_RUNTIME_DIR=/tmp/weston-runtime XDG_CACHE_HOME=/root/.cache
 export WESTON_MODULE_MAP=fbdev-backend.so=$tools/fbdev-backend.so STARRY_DEFER_CONSOLE=1
 mkdir -p "$logs" "$persist_logs" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME/fontconfig"
 chmod 700 "$XDG_RUNTIME_DIR"
