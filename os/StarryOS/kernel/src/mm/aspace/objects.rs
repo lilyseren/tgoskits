@@ -438,6 +438,10 @@ pub struct PageObject {
     /// reverse mapping has completed.  An evicting page cannot resume its
     /// cache eviction while this flag is false.
     eviction_tlb_ready: AtomicBool,
+    /// Set after the full frame's D-cache has been cleaned to PoU and I-cache
+    /// synchronized for a read-only executable mapping; cleared on any writable
+    /// mapping so modified text is always resynchronized.
+    executable_synced: AtomicBool,
     /// Serializes the page-state check with mapping-ref and rmap publication.
     /// This is the Rust ownership boundary corresponding to Linux's page/rmap
     /// locking layer; it is deliberately independent from VMA publication and
@@ -464,6 +468,7 @@ impl PageObject {
             mapping_refs: core::sync::atomic::AtomicU32::new(0),
             writeback_generation: core::sync::atomic::AtomicU64::new(0),
             eviction_tlb_ready: AtomicBool::new(false),
+            executable_synced: AtomicBool::new(false),
             mapping_graph: RawSpinLock::new(()),
             rmap: RmapSet::default(),
         })
@@ -505,6 +510,10 @@ impl PageObject {
     ) {
         use ax_runtime::hal::{mem::phys_to_virt, paging::MappingFlags};
 
+        let writable = flags.contains(MappingFlags::WRITE);
+        if writable {
+            self.executable_synced.store(false, Ordering::Release);
+        }
         if !flags.contains(MappingFlags::EXECUTE)
             || flags.intersects(MappingFlags::DEVICE | MappingFlags::UNCACHED)
         {
@@ -518,6 +527,10 @@ impl PageObject {
             offset <= self.frame.size() && size <= self.frame.size() - offset,
             "executable leaf exceeds its retained page"
         );
+        let full_frame_ro = !writable && offset == 0 && size == self.frame.size();
+        if full_frame_ro && self.executable_synced.load(Ordering::Acquire) {
+            return;
+        }
         let range = ax_cpu::cache::CacheRange::new(phys_to_virt(paddr), size)
             .expect("retained RAM alias must not wrap");
         // SAFETY: the fault/populate/protect transaction retains this bounded
@@ -529,6 +542,9 @@ impl PageObject {
         // arm64 broadcasts invalidation; remote user exception return provides
         // context synchronization. RISC-V also executes fence.i on user return.
         ax_cpu::cache::flush_icache_all();
+        if full_frame_ro {
+            self.executable_synced.store(true, Ordering::Release);
+        }
     }
 
     pub fn resident_kind(&self) -> Option<RssKind> {
