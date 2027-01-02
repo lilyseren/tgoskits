@@ -6525,6 +6525,33 @@ impl AddrSpace {
         Ok(policy_size)
     }
 
+    fn plan_cached_fault_around(
+        &self,
+        vaddr: VirtAddr,
+        access_flags: PageFaultFlags,
+        thp_mode: TransparentHugePageMode,
+    ) -> Option<PageFaultPlan> {
+        if self.mutation_gate.needs_repair() || !self.layout.range().contains(vaddr) {
+            return None;
+        }
+        let entry = self.vma_root.lookup_entry(vaddr)?;
+        let vma = entry.snapshot();
+        if !vma.rights.contains(MappingFlags::from(access_flags)) {
+            return None;
+        }
+        if self.swapped_pages.contains_key(&vaddr) {
+            return None;
+        }
+        if self.pt.query(vaddr).is_ok() {
+            return None;
+        }
+        let backend = entry.operation_clone();
+        if !backend.is_cached_read_page_resident(vaddr) {
+            return None;
+        }
+        self.plan_page_fault(vaddr, access_flags, thp_mode).ok()
+    }
+
     fn plan_page_fault(
         &self,
         vaddr: VirtAddr,

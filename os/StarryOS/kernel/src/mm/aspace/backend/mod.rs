@@ -1287,6 +1287,14 @@ impl MappingOperation {
         }
     }
 
+    pub(super) fn is_cached_read_page_resident(&self, vaddr: VirtAddr) -> bool {
+        match &self.kind {
+            MappingOperationKind::Cow(backend) => backend.is_cached_read_page_resident(vaddr),
+            MappingOperationKind::File(backend) => backend.is_cached_read_page_resident(vaddr),
+            MappingOperationKind::Linear(_) | MappingOperationKind::Shared(_) => false,
+        }
+    }
+
     pub(super) fn prepare_fault(
         &self,
         space_id: AddressSpaceId,

@@ -1016,10 +1016,9 @@ impl MmPin {
         match self.state() {
             MmState::Live => Ok(()),
             MmState::Freed => Err(RmapMmLookupError::Gone),
-            MmState::Retiring
-            | MmState::Retired
-            | MmState::Reclaiming
-            | MmState::NeedsRepair => Err(RmapMmLookupError::Busy),
+            MmState::Retiring | MmState::Retired | MmState::Reclaiming | MmState::NeedsRepair => {
+                Err(RmapMmLookupError::Busy)
+            }
         }
     }
 
@@ -1076,7 +1075,40 @@ impl MmPin {
                 Err(result) => return result,
             }
         };
-        self.resolve_page_fault_plan(plan, vaddr)
+        let result = self.resolve_page_fault_plan(plan, vaddr);
+        if matches!(result, FaultResult::Handled)
+            && !access_flags.contains(PageFaultFlags::WRITE)
+            && available >= ax_runtime::hal::mem::total_ram_size() / 4
+        {
+            self.fault_around_cached_pages(vaddr, access_flags);
+        }
+        result
+    }
+
+    fn fault_around_cached_pages(&self, vaddr: VirtAddr, access_flags: PageFaultFlags) {
+        use ax_memory_addr::{MemoryAddr, PAGE_SIZE_4K};
+        const FAULT_AROUND_WINDOW: usize = 32 * 1024;
+        let aligned = vaddr.align_down_4k().as_usize();
+        let window_end = (aligned & !(FAULT_AROUND_WINDOW - 1)).saturating_add(FAULT_AROUND_WINDOW);
+        let mode = self.0.transparent_huge_page_mode();
+        let mut cursor = aligned.saturating_add(PAGE_SIZE_4K);
+        while cursor < window_end {
+            let next_va = VirtAddr::from_usize(cursor);
+            let next_plan = {
+                let aspace = self.0.aspace.lock();
+                aspace.plan_cached_fault_around(next_va, access_flags, mode)
+            };
+            let Some(next_plan) = next_plan else {
+                break;
+            };
+            if !matches!(
+                self.resolve_page_fault_plan(next_plan, next_va),
+                FaultResult::Handled
+            ) {
+                break;
+            }
+            cursor = cursor.saturating_add(PAGE_SIZE_4K);
+        }
     }
 
     fn resolve_page_fault_plan(&self, plan: PageFaultPlan, vaddr: VirtAddr) -> FaultResult {

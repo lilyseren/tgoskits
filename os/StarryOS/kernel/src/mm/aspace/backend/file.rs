@@ -672,6 +672,22 @@ impl FileRollbackOwner {
 }
 
 impl FileBackend {
+    pub(super) fn is_cached_read_page_resident(&self, vaddr: VirtAddr) -> bool {
+        let Some(local_offset) = vaddr.checked_sub_addr(self.0.start) else {
+            return false;
+        };
+        if !local_offset.is_multiple_of(PAGE_SIZE_4K) {
+            return false;
+        }
+        let Ok(page_delta) = u32::try_from(local_offset / PAGE_SIZE_4K) else {
+            return false;
+        };
+        let Some(page_number) = self.0.offset_page.checked_add(page_delta) else {
+            return false;
+        };
+        self.0.cache.is_page_cached(page_number)
+    }
+
     fn with_coordinates(&self, start: VirtAddr, offset_page: u32) -> Self {
         Self(Arc::new(FileBackendInner {
             mapping_id: self.0.mapping_id,
@@ -823,7 +839,10 @@ impl FileBackend {
         if range.is_empty() {
             return None;
         }
-        let local_start = range.start.as_usize().checked_sub(self.0.start.as_usize())?;
+        let local_start = range
+            .start
+            .as_usize()
+            .checked_sub(self.0.start.as_usize())?;
         let local_end = range.end.as_usize().checked_sub(self.0.start.as_usize())?;
         let start_pn_u64 =
             u64::from(self.0.offset_page).checked_add((local_start / PAGE_SIZE_4K) as u64)?;

@@ -242,6 +242,31 @@ impl CowBackend {
     /// Uses the existing shared-file endpoint for private read-only pages.
     /// Bare exec/fork preparation keeps its bounded copy path until the MM is
     /// registered; an endpoint must be able to reach every published rmap.
+    pub(super) fn is_cached_read_page_resident(&self, vaddr: VirtAddr) -> bool {
+        if self.shared {
+            return false;
+        }
+        let Some((FileBackend::Cached(cache), base, start, end)) = &self.file else {
+            return false;
+        };
+        let Some(relative) = vaddr.as_usize().checked_sub(base.as_usize()) else {
+            return false;
+        };
+        let Some(offset) = start.checked_add(relative as u64) else {
+            return false;
+        };
+        let Some(limit) = offset.checked_add(PAGE_SIZE_4K as u64) else {
+            return false;
+        };
+        if !offset.is_multiple_of(PAGE_SIZE_4K as u64) || end.is_some_and(|end| limit > end) {
+            return false;
+        }
+        let Ok(number) = u32::try_from(offset / PAGE_SIZE_4K as u64) else {
+            return false;
+        };
+        cache.is_page_cached(number)
+    }
+
     fn prepare_read_cache_page(
         &self,
         space_id: AddressSpaceId,
@@ -3794,7 +3819,10 @@ mod tests {
             false,
         )
         .unwrap();
-        aspace.lock().map(start, size, flags, false, operation.clone()).unwrap();
+        aspace
+            .lock()
+            .map(start, size, flags, false, operation.clone())
+            .unwrap();
 
         let pin = owner.pin().unwrap();
         let before = rmap_mm_registry_lookup_count_for_test();
@@ -3837,7 +3865,11 @@ mod tests {
         let before_populate = rmap_mm_registry_lookup_count_for_test();
         aspace
             .lock()
-            .populate_area(start + PAGE_SIZE_4K * 3, PAGE_SIZE_4K * 3, MappingFlags::READ)
+            .populate_area(
+                start + PAGE_SIZE_4K * 3,
+                PAGE_SIZE_4K * 3,
+                MappingFlags::READ,
+            )
             .unwrap();
         assert_eq!(
             rmap_mm_registry_lookup_count_for_test() - before_populate,
