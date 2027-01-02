@@ -87,6 +87,7 @@ where
                 device,
                 services: MountedServices::new(entropy, observer, mmp_delay, mmp_identity),
                 options,
+                noatime: false,
                 shutdown_ticket: None,
                 unmount_error: None,
                 writes: write::InodeWriteOwners::default(),

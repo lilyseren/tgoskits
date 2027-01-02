@@ -62,6 +62,9 @@ pub trait FilesystemOps: Send + Sync {
         }
     }
 
+    /// Applies mount-level access time policy hints to the native filesystem backend.
+    fn set_atime_policy(&self, _policy: crate::AtimePolicy) {}
+
     /// Gets the root directory entry of the filesystem
     fn root_dir(&self) -> DirEntry;
 
@@ -234,6 +237,10 @@ impl WeakFilesystem {
 
 #[inherit_methods(from = "self.ops")]
 impl Filesystem {
+    pub fn set_atime_policy(&self, policy: crate::AtimePolicy) {
+        self.ops.set_atime_policy(policy);
+    }
+
     /// Creates a non-owning entry for shutdown and diagnostics registries.
     pub fn downgrade(&self) -> WeakFilesystem {
         WeakFilesystem {

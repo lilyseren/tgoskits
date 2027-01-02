@@ -552,6 +552,12 @@ impl FilesystemOps for Ext4Filesystem {
         self.promote_read_write()
     }
 
+    fn set_atime_policy(&self, policy: axfs_ng_vfs::AtimePolicy) {
+        self.lock()
+            .ext4
+            .set_noatime(policy == axfs_ng_vfs::AtimePolicy::Never);
+    }
+
     fn cached_write_admission(&self) -> Option<&dyn axfs_ng_vfs::CachedWriteAdmission> {
         Some(&self.cached_writes)
     }

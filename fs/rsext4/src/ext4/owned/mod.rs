@@ -65,6 +65,7 @@ pub struct Ext4<D: BlockIo, S> {
     device: Jbd2Dev<D>,
     services: S,
     options: MountOptions,
+    noatime: bool,
     shutdown_ticket: Option<crate::SyncTicket>,
     unmount_error: Option<Ext4Error>,
     writes: write::InodeWriteOwners,
@@ -163,6 +164,10 @@ where
         }
         self.filesystem
             .growth_capacity(&mut self.device, target_bytes)
+    }
+
+    pub fn set_noatime(&mut self, noatime: bool) {
+        self.noatime = noatime;
     }
 
     pub const fn options(&self) -> MountOptions {

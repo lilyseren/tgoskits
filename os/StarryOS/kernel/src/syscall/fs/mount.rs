@@ -116,6 +116,7 @@ fn mount_legacy(
     flags: i32,
 ) -> StarryResult<Arc<Mountpoint>> {
     let options = legacy_mount_options(flags, flags & MS_RDONLY != 0 || fs.is_readonly());
+    fs.set_atime_policy(options.atime);
     Ok(target.mount_with_options(fs, source, options)?)
 }
 
